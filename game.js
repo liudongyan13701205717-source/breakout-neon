@@ -43,7 +43,7 @@
     editorBar: $("editor-bar"), editorPalette: $("editor-palette"), editorCode: $("editor-code"),
     hud: $("hud"),
     playHint: $("play-hint"),
-    combo: $("combo"), doubleEl: $("double"),
+    combo: $("combo"), doubleEl: $("double"), affix: $("affix-pill"),
     energyFill: $("energy-fill"), energyPct: $("energy-pct"),
     laser: $("laser"), laserTxt: $("laser-txt"),
     btnReturn: $("btn-return"),
@@ -401,10 +401,28 @@
     for (const b of old) Composite.remove(world, b);
     bricks = [];
     portalQueue = [];
+    pendingSplits = [];
   }
   // 传送门自动配对：每关先出现的 portal 与下一个 portal 配成一对
   let portalQueue = [];
   let portalPairSeq = 0;
+  // 分裂词缀：延迟一帧生成小砖（避免爆炸/闪电链遍历中改数组）
+  let pendingSplits = [];
+  function addFreeBrick(x, y, w, h, code) {
+    const spec = brickSpec(code, 0);
+    const brick = {
+      x, y, w, h, gx: -1, gy: -1, color: spec.color, type: spec.type,
+      breakable: spec.type !== "indestructible" && spec.type !== "boss",
+      points: spec.points, alive: true, pendingBreak: false, fromChain: false,
+      hp: spec.hp, maxHp: spec.hp, phaseOffset: Math.random() * 2,
+    };
+    const body = Bodies.rectangle(x + w / 2, y + h / 2, w, h, { isStatic: true, restitution: 1, friction: 0 });
+    body.plugin = { type: "brick", ref: brick };
+    Composite.add(world, body);
+    brick.body = body;
+    bricks.push(brick);
+    return brick;
+  }
   function layoutFor(cols) {
     const padTop = 90, padSide = 30, gap = 8, brickH = 26;
     const brickW = (LOGICAL_W - padSide * 2 - gap * (cols - 1)) / cols;
@@ -454,7 +472,7 @@
         addBrick(L, r, c, code);
       }
   }
-  function buildEndlessWave(level) {
+  function buildEndlessWave(level, forceAffix) {
     clearBricks();
     const cols = 13;
     const L = layoutFor(cols);
@@ -475,6 +493,8 @@
         else if (roll < 0.37) code = 11;
         addBrick(L, r, c, code);
       }
+    if (level % 3 === 0) applyEliteAffix(forceAffix);
+    else clearEliteAffix();
   }
   // 日期种子（YYYYMMDD）→ 唯一每日地图
   function dailySeed() {
@@ -556,6 +576,7 @@
     state.bossNextShot = now + 2600;
     if (els.bossBar) els.bossBar.classList.remove("hidden");
     updateBossBar();
+    if (Math.random() < 0.3) applyEliteAffix(); else clearEliteAffix();
   }
   function updateBossBar() {
     if (!boss || !els.bossFill) return;
@@ -613,6 +634,27 @@
     if (bossShots.length > 120) bossShots.splice(0, bossShots.length - 120);
     sfxBossFire();
   }
+  // ---------- 精英词缀（无尽/BOSS 波次强化） ----------
+  const ELITE_AFFIXES = [
+    { id: "shield", name: "护盾" },
+    { id: "drift", name: "疾走" },
+    { id: "split", name: "分裂" },
+  ];
+  function applyEliteAffix(forceId) {
+    const def = forceId ? ELITE_AFFIXES.find((a) => a.id === forceId) : ELITE_AFFIXES[Math.floor(Math.random() * ELITE_AFFIXES.length)];
+    if (!def) return;
+    state.affix = def.id;
+    state.driftAmp = def.id === "drift" ? 0.5 : 0;
+    for (const b of bricks) {
+      if (!b.alive || !b.breakable) continue;
+      b.shielded = def.id === "shield";
+      b.splitLeft = def.id === "split" ? 1 : 0;
+    }
+    spawnFloat(LOGICAL_W / 2, LOGICAL_H / 2 - 20, "精英词缀 · " + def.name);
+    sfxPower();
+  }
+  function clearEliteAffix() { state.affix = ""; state.driftAmp = 0; }
+
   // ---------- 霓虹协议（Roguelike 每关随机增益） ----------
   function applyModifier() {
     state.modPu = 0; state.modSpeed = 1; state.modTime = 1; state.modifierName = "";
@@ -634,6 +676,31 @@
     let pts = Math.round(base * comboMult());
     if (now < state.bonusUntil) pts *= 2;
     state.score += pts;
+  }
+    // 球对砖的伤害：护盾吸收 → 扣血 → 击碎/再生（碰撞回调与测试钩子共用）
+  function damageBrick(brick) {
+    if (brick.shielded) {
+      brick.shielded = false;
+      sfxHit();
+      addScore(2);
+      spawnFlash(brick.x + brick.w / 2, brick.y + brick.h / 2, 26, "#ffffff");
+      spawnFloat(brick.x + brick.w / 2, brick.y, "护盾抵消");
+      return;
+    }
+    brick.hp--;
+    sfxHit();
+    if (brick.hp <= 0) {
+      if (brick.type === "regen" && brick.regenLeft > 0) {
+        brick.regenLeft--;
+        brick.alive = false;
+        if (brick.body) Composite.remove(world, brick.body);
+        addScore(brick.points);
+        spawnBreak(brick.x + brick.w / 2, brick.y + brick.h / 2, brick.color);
+        brick.regenAt = now + 2500;
+      } else {
+        breakBrick(brick, false);
+      }
+    } else { brick.pendingBreak = false; addScore(2); }
   }
   function breakBrick(brick, fromChain) {
     if (!brick.alive) return;
@@ -667,6 +734,12 @@
     if (brick.type === "coin") { meta.credits += brick.credits || 3; saveMeta(); spawnFloat(brick.x + brick.w / 2, brick.y - 6, "💎+" + (brick.credits || 3)); if (els.upgCredits) els.upgCredits.textContent = "霓虹币 " + meta.credits; }
     if (brick.type === "time") { state.chronoBonus += brick.chrono || 8; spawnFloat(brick.x + brick.w / 2, brick.y - 6, "⏱+" + (brick.chrono || 8)); }
     if (brick.type === "lightning") { chainLightning(brick); }
+    if (brick.splitLeft > 0) {
+      brick.splitLeft = 0;
+      const sw = brick.w * 0.6, sh = brick.h * 0.6;
+      pendingSplits.push({ x: brick.x, y: brick.y, w: sw, h: sh });
+      pendingSplits.push({ x: brick.x + brick.w - sw, y: brick.y, w: sw, h: sh });
+    }
   }
   function chainLightning(brick) {
     // 闪电链：击碎同行所有可破砖块（无视距离），附带小范围冲击
@@ -838,20 +911,7 @@
           }
         }
         if (brick.type === "boss") { bossDamageAt(brick, ballBody.position.x, ballBody.position.y, 1); continue; }
-        brick.hp--;
-        sfxHit();
-        if (brick.hp <= 0) {
-          if (brick.type === "regen" && brick.regenLeft > 0) {
-            brick.regenLeft--;
-            brick.alive = false;
-            if (brick.body) Composite.remove(world, brick.body);
-            addScore(brick.points);
-            spawnBreak(brick.x + brick.w / 2, brick.y + brick.h / 2, brick.color);
-            brick.regenAt = now + 2500;
-          } else {
-            breakBrick(brick, false);
-          }
-        } else { brick.pendingBreak = false; addScore(2); }
+        damageBrick(brick);
       } else if (ballBody && paddleBody) {
         // 挡板反弹：始终回到设计球速，杜绝 solver 叠加速度翻倍（P0）
         const speed = ballSpeed();
@@ -930,6 +990,7 @@
     startLevel();
   }
   function startLevel() {
+    clearEliteAffix(); pendingSplits = [];
     paddle.baseW = Math.max(90, 130 - (state.level - 1) * 12) + state.perks.wide;
     paddle.w = paddle.baseW; paddle.wideUntil = 0; syncPaddleWidth();
     paddle.x = LOGICAL_W / 2 - paddle.w / 2; paddle.targetX = paddle.x;
@@ -1158,6 +1219,11 @@
         els.doubleEl.textContent = "★ 双倍 " + Math.ceil((state.bonusUntil - now) / 1000) + "s";
         els.doubleEl.classList.remove("hidden");
       } else els.doubleEl.classList.add("hidden");
+    }
+    if (els.affix) {
+      const adef = ELITE_AFFIXES.find((a) => a.id === state.affix);
+      if (adef && state.mode === "playing") { els.affix.textContent = "精英 · " + adef.name; els.affix.classList.remove("hidden"); }
+      else els.affix.classList.add("hidden");
     }
     if (els.energyFill) {
       els.energyFill.style.width = clamp(state.energy, 0, 100) + "%";
@@ -1413,6 +1479,12 @@
     if (b.type === "regen") {
       ctx.globalAlpha = alpha; ctx.fillStyle = "#fff"; ctx.font = "bold 11px system-ui"; ctx.textAlign = "center";
       ctx.fillText("↻" + (b.regenLeft > 0 ? b.regenLeft : ""), b.x + b.w / 2, b.y + b.h / 2 + 4);
+    }
+    if (b.shielded) {
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85; ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 2;
+      roundRect(b.x - 1.5, b.y - 1.5, b.w + 3, b.h + 3, 7); ctx.stroke();
+      ctx.restore();
     }
     if (b.type === "coin") {
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -1717,6 +1789,24 @@
         const d = Math.hypot(dx, dy) || 1;
         const f = Math.min(0.5, 60 / d);
         Body.setVelocity(ball.body, { x: v.x + dx / d * f, y: v.y + dy / d * f });
+      }
+    }
+
+    // 分裂词缀：延迟一帧生成小砖
+    while (pendingSplits.length) {
+      const s = pendingSplits.shift();
+      addFreeBrick(s.x, s.y, s.w, s.h, 1);
+    }
+
+    // 疾走词缀：砖块缓慢正弦漂移（±0.5px/帧，钳在墙内）
+    if (state.affix === "drift" && state.driftAmp > 0) {
+      for (const b of bricks) {
+        if (!b.alive || b.type === "patrol" || b.type === "boss") continue;
+        const nx = clamp(b.x + Math.sin(now / 800 + (b.gy + 1) * 1.7) * state.driftAmp, 30, LOGICAL_W - 30 - b.w);
+        if (Math.abs(nx - b.x) > 0.001) {
+          b.x = nx;
+          if (b.body) Body.setPosition(b.body, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+        }
       }
     }
 
@@ -2173,11 +2263,13 @@
         stuck: b.stuck, r: b.r,
       })),
       getPaddle: () => ({ x: paddle.x, y: paddle.y, w: paddle.w, targetX: paddle.targetX }),
-      getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo }),
-      getBricks: () => bricks.filter((b) => b.alive).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, type: b.type, hp: b.hp })),
+      getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo, affix: state.affix || "" }),
+      getBricks: () => bricks.filter((b) => b.alive).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, type: b.type, hp: b.hp, shielded: !!b.shielded, splitLeft: b.splitLeft || 0 })),
       getBgm: () => ({ on: bgm.on, step: bgm.step, profile: bgm.profile ? Object.keys(bgm.profile).length : 0 }),
       getShots: () => bossShots.map((s) => ({ x: s.x, y: s.y })),
       testStartLevel: (n) => { state.gameMode = "classic"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); },
+      testStartEndless: (n, affix) => { state.gameMode = "endless"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); if (affix) applyEliteAffix(affix); },
+      testDamageBrick: (i) => { const alive = bricks.filter((b) => b.alive); if (alive[i]) damageBrick(alive[i]); return alive.length; },
       launchBallAt: (angle) => {
         const b = balls.find((bb) => bb.stuck);
         if (!b) return false;

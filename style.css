@@ -429,6 +429,13 @@ kbd {
   * { animation: none !important; transition: none !important; }
 }
 
+/* 精英词缀 pill */
+.affix {
+  margin-top: 6px; padding: 3px 12px; border-radius: 999px;
+  border: 1px solid #fbbf24; color: #fde68a; font-size: 12px; font-weight: 700;
+  background: rgba(251, 191, 36, 0.12); box-shadow: 0 0 12px rgba(251, 191, 36, 0.25);
+}
+
 /* Toast 通知 */
 .toast-container {
   position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
