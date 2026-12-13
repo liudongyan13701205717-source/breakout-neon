@@ -2469,6 +2469,16 @@
       getBricks: () => bricks.filter((b) => b.alive).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, type: b.type, hp: b.hp, shielded: !!b.shielded, splitLeft: b.splitLeft || 0 })),
       getBgm: () => { const eff = bgmEffective() || {}; return { on: bgm.on, step: bgm.step, profile: bgm.profile ? Object.keys(bgm.profile).length : 0, effTempo: eff.tempo || 0, rage: !!eff.rage }; },
       testSetBossHp: (frac) => { if (boss) { boss.hp = Math.max(1, Math.round(boss.maxHp * frac)); } },
+      testShieldHit: () => {
+        if (!state.shieldBar) return "no-shield";
+        const b = balls.find((bb) => !bb.stuck) || balls[0];
+        if (!b) return "no-ball";
+        Body.setStatic(b.body, false);
+        b.stuck = false;
+        Body.setPosition(b.body, { x: paddle.x + paddle.w / 2, y: paddle.y - 30 });
+        Body.setVelocity(b.body, { x: 0, y: 5 });
+        return "ok";
+      },
       testKillBoss: () => { if (boss && boss.alive) breakBrick(boss, false); },
       getShots: () => bossShots.map((s) => ({ x: s.x, y: s.y })),
       testStartLevel: (n) => { state.gameMode = "classic"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); },
