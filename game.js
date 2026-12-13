@@ -286,6 +286,16 @@
     { id: "boss",  name: "击败BOSS" },
     { id: "shock", name: "电磁脉冲" },
     { id: "vortex", name: "深渊引力" },
+    { id: "hell", name: "地狱行者" },
+    { id: "perfect3", name: "完美主义" },
+    { id: "daily1", name: "每日达人" },
+    { id: "weekly1", name: "周挑战者" },
+    { id: "codex", name: "万物图鉴" },
+    { id: "portal", name: "时空旅人" },
+    { id: "turret", name: "炮台终结者" },
+    { id: "lvl10", name: "十年磨一剑" },
+    { id: "crit", name: "暴击狂人" },
+    { id: "combo40", name: "连击传说" },
   ];
   let unlocked = {};
   function loadAchievements() { try { return JSON.parse(localStorage.getItem(ACH_KEY)) || {}; } catch (e) { return {}; } }
@@ -776,6 +786,7 @@
       screenFlashFx("#fde68a", 0.25);
       voice({ freq: 880, slideTo: 1320, type: "sine", dur: 0.15, vol: 0.06 });
     }
+    if (brick.type === "turret") { if (state.runStats) { state.runStats.turrets++; if (state.runStats.turrets >= 5) unlock("turret"); } }
     if (!fromChain) {
       state.combo++;
       state.comboExpire = now + 1600 * state.perks.comboMul * (1 + 0.15 * state.perks.comboBonus);
@@ -784,6 +795,7 @@
       else if (state.combo === 20) showToast("🔥 20 连击！无人能挡", "combo");
       else if (state.combo >= 30 && state.combo % 10 === 0) showToast("🔥 " + state.combo + " 连击！", "combo");
       if (state.combo >= 4) unlock("combo");
+      if (state.combo >= 40) unlock("combo40");
     }
     maybeDropPowerup(brick.x + brick.w / 2, brick.y + brick.h / 2);
     if (brick.type === "boss") { unlock("boss"); removeBoss(); spawnFlash(brick.x + brick.w / 2, brick.y + brick.h / 2, 160, "#a78bfa"); vibrate([100, 50, 100]); }
@@ -797,6 +809,7 @@
       addScore(brick.points);
       spawnFloat(brick.x + brick.w / 2, brick.y - 16, "暴击！");
       voice({ freq: 990, slideTo: 1480, type: "sine", dur: 0.1, vol: 0.05 });
+      if (state.runStats) { state.runStats.crits++; if (state.runStats.crits >= 20) unlock("crit"); }
     }
     if (brick.splitLeft > 0) {
       brick.splitLeft = 0;
@@ -969,6 +982,7 @@
               y: partner.y + partner.h / 2 + (v.y / dir) * 20,
             });
             brick.portalCd = now + 300; partner.portalCd = now + 300;
+            if (state.runStats) { state.runStats.portals++; if (state.runStats.portals >= 10) unlock("portal"); }
             sfxPower();
             spawnFlash(partner.x + partner.w / 2, partner.y + partner.h / 2, 30, "#818cf8");
             continue;
@@ -1100,6 +1114,7 @@
     clearShards();
     state.combo = 0; state.slowUntil = 0; state.bonusUntil = 0; state.laserCd = 0; state.pierceUntil = 0;
     state.chronoBonus = 0; state.perfect = true;
+    state.runStats = { portals: 0, turrets: 0, crits: 0, perfects: 0 };
     state.levelTransitioning = false;
     applyModifier();
     state.levelStart = performance.now();
@@ -1122,6 +1137,7 @@
       spawnFloat(LOGICAL_W / 2, LOGICAL_H / 2 - 30, "PERFECT 无伤！+" + PERFECT_BONUS);
       showToast("PERFECT 无伤清场 +" + PERFECT_BONUS, "perfect");
       screenFlashFx("#a3e635", 0.3);
+      if (state.runStats) { state.runStats.perfects++; if (state.runStats.perfects >= 3) unlock("perfect3"); }
     }
     if (state.gameMode === "endless" || state.gameMode === "bossrush") { state.level++; startLevel(); return; }
     if (state.gameMode === "daily") { winGame(); return; }
@@ -1150,6 +1166,7 @@
       updateDailyBestDisplay();
     }
     if (state.gameMode === "classic" && meta.difficulty === "hell") unlock("hell");
+    if (state.gameMode === "classic") unlock("lvl10");
     if (state.score > state.highScore) { state.highScore = state.score; saveHighScore(); }
     const stars = computeStars();
     if (els.completeStars) els.completeStars.textContent = "★★★☆☆☆".slice(3 - stars, 6 - stars);
@@ -2490,6 +2507,7 @@
       getFlashCount: () => flashes.length,
       testShockwave: (big) => shockwaveRing(450, 300, "#f43f5e", !!big),
       getCredits: () => meta.credits,
+      getRunStats: () => state.runStats || { portals: -1 },
       testSetPerk: (k, v) => { state.perks[k] = v; },
       launchBallAt: (angle) => {
         const b = balls.find((bb) => bb.stuck);
