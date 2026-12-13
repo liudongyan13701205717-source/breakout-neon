@@ -94,6 +94,7 @@
           <button id="btn-editor" class="link-btn" type="button">地图工坊</button>
           <button id="btn-upgrades" class="link-btn" type="button">永久升级</button>
           <button id="btn-continue" class="link-btn hidden" type="button">继续游戏</button>
+          <button id="btn-settings" class="link-btn" type="button">设置</button>
           <button id="btn-help" class="link-btn" type="button">玩法说明</button>
         </div>
       </div>
@@ -148,6 +149,25 @@
           <button id="btn-exit-discard" class="btn" type="button">直接退出</button>
           <button id="btn-exit-cancel" class="btn ghost" type="button">取消</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 设置 -->
+    <div id="screen-settings" class="overlay hidden">
+      <div class="panel">
+        <h2 class="perk-title">设置</h2>
+        <p class="perk-subtitle">改动即时保存到本机</p>
+        <div class="settings-list">
+          <div class="setting-row">
+            <span>CRT 扫描线特效</span>
+            <button id="tg-crt" class="toggle" type="button" aria-label="切换 CRT 特效"></button>
+          </div>
+          <div class="setting-row">
+            <span>震动反馈</span>
+            <button id="tg-vibration" class="toggle" type="button" aria-label="切换震动反馈"></button>
+          </div>
+        </div>
+        <button id="btn-settings-close" class="btn primary" type="button">返回主菜单</button>
       </div>
     </div>
 

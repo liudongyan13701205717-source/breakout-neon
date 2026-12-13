@@ -50,6 +50,7 @@
     screenExit: $("screen-exit"), exitTitle: $("exit-title"), exitMsg: $("exit-msg"),
     btnExitSave: $("btn-exit-save"), btnExitDiscard: $("btn-exit-discard"),
     screenUpg: $("screen-upgrades"), upgList: $("upgrade-list"), upgCredits: $("upgrade-credits"),
+    screenSettings: $("screen-settings"),
     btnContinue: $("btn-continue"), btnUpgrades: $("btn-upgrades"),
     btnMute: $("btn-mute"),
   };
@@ -358,6 +359,21 @@
     saveMeta();
     buildDiffRow();
     sfxUI();
+  }
+  // ---------- 设置 ----------
+  function setSetting(key, val) {
+    if (!meta.settings) meta.settings = { crt: true, vibration: true };
+    meta.settings[key] = !!val;
+    saveMeta();
+    updateSettingsUI();
+    sfxUI();
+  }
+  function updateSettingsUI() {
+    const s = meta.settings || {};
+    for (const [id, key] of [["tg-crt", "crt"], ["tg-vibration", "vibration"]]) {
+      const t = document.getElementById(id);
+      if (t) t.classList.toggle("on", s[key] !== false);
+    }
   }
   function buildDiffRow() {
     const row = document.getElementById("diff-row");
@@ -1176,7 +1192,7 @@
     if (els.screenPerk) els.screenPerk.classList.remove("hidden");
   }
   function hideAllScreens() {
-    [els.screenStart, els.screenOver, els.screenComplete, els.screenPerk, els.screenHelp, els.screenPause, els.screenExit, els.screenUpg]
+    [els.screenStart, els.screenOver, els.screenComplete, els.screenPerk, els.screenHelp, els.screenPause, els.screenExit, els.screenUpg, els.screenSettings]
       .filter(Boolean).forEach((s) => s.classList.add("hidden"));
   }
   function togglePause() {
@@ -2274,6 +2290,10 @@
   bindBtn("btn-editor", openEditor);
   bindBtn("btn-help", () => { if (els.screenHelp) els.screenHelp.classList.remove("hidden"); });
   bindBtn("btn-help-close", () => { if (els.screenHelp) els.screenHelp.classList.add("hidden"); });
+  bindBtn("btn-settings", () => { updateSettingsUI(); if (els.screenSettings) els.screenSettings.classList.remove("hidden"); });
+  bindBtn("btn-settings-close", () => { if (els.screenSettings) els.screenSettings.classList.add("hidden"); });
+  bindBtn("tg-crt", () => setSetting("crt", !(meta.settings && meta.settings.crt !== false)));
+  bindBtn("tg-vibration", () => setSetting("vibration", !(meta.settings && meta.settings.vibration !== false)));
   bindBtn("btn-pause-help", () => { if (els.screenHelp) els.screenHelp.classList.remove("hidden"); });
   bindBtn("btn-replay", () => { startGame("classic"); });
   bindBtn("btn-restart", () => { startGame(state.gameMode); });
@@ -2305,6 +2325,7 @@
   if (els.btnMute) els.btnMute.textContent = muted ? "🔇" : "🔊";
   unlocked = loadAchievements();
   buildDiffRow();
+  updateSettingsUI();
   updateHighScoreDisplays();
   updateAchievementDisplay();
   refreshContinue();
@@ -2318,7 +2339,7 @@
         stuck: b.stuck, r: b.r,
       })),
       getPaddle: () => ({ x: paddle.x, y: paddle.y, w: paddle.w, targetX: paddle.targetX }),
-      getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo, affix: state.affix || "", difficulty: meta.difficulty || "normal" }),
+      getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo, affix: state.affix || "", difficulty: meta.difficulty || "normal", settings: Object.assign({}, meta.settings) }),
       getBricks: () => bricks.filter((b) => b.alive).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, type: b.type, hp: b.hp, shielded: !!b.shielded, splitLeft: b.splitLeft || 0 })),
       getBgm: () => ({ on: bgm.on, step: bgm.step, profile: bgm.profile ? Object.keys(bgm.profile).length : 0 }),
       getShots: () => bossShots.map((s) => ({ x: s.x, y: s.y })),
