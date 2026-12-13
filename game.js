@@ -617,6 +617,7 @@
       brick.portalCd = 0;
     }
     if (spec.type === "turret") brick.fireAt = now + 2000 + Math.random() * 2000;
+    if (spec.type === "indestructible") codexBrick("indestructible"); // 遭遇即录入（坚壁不可击碎）
     const body = Bodies.rectangle(x + L.brickW / 2, y + L.brickH / 2, L.brickW, L.brickH, {
       isStatic: true, restitution: 1, friction: 0,
     });
@@ -1087,20 +1088,23 @@
         }
         // 穿甲：直接击穿，不改变球速
         if (now < state.pierceUntil) { breakBrick(brick, false); continue; }
-        // 传送门：300ms 冷却内不重复传送；无存活配对则按普通砖处理
+        // 传送门：300ms 冷却内不重复传送；冷却中直接忽略（不可被当作普通砖打碎，否则传送必然自毁）
         if (brick.type === "portal") {
           const partner = bricks.find((o) => o !== brick && o.alive && o.type === "portal" && o.pairId === brick.pairId);
-          if (partner && now > (brick.portalCd || 0)) {
-            const v = ballBody.velocity;
-            const dir = Math.hypot(v.x, v.y) || 1;
-            Body.setPosition(ballBody, {
-              x: partner.x + partner.w / 2 + (v.x / dir) * 20,
-              y: partner.y + partner.h / 2 + (v.y / dir) * 20,
-            });
-            brick.portalCd = now + 300; partner.portalCd = now + 300;
-            if (state.runStats) { state.runStats.portals++; if (state.runStats.portals >= 10) unlock("portal"); }
-            sfxPower();
-            spawnFlash(partner.x + partner.w / 2, partner.y + partner.h / 2, 30, "#818cf8");
+          if (partner) {
+            if (now > (brick.portalCd || 0)) {
+              // 落点偏移 40px（沿速度方向）：超出砖块半宽 28.6 + 球半径 8 = 36.6，避免与出口重叠
+              const v = ballBody.velocity;
+              const dir = Math.hypot(v.x, v.y) || 1;
+              Body.setPosition(ballBody, {
+                x: partner.x + partner.w / 2 + (v.x / dir) * 40,
+                y: partner.y + partner.h / 2 + (v.y / dir) * 40,
+              });
+              brick.portalCd = now + 300; partner.portalCd = now + 300;
+              if (state.runStats) { state.runStats.portals++; if (state.runStats.portals >= 10) unlock("portal"); }
+              sfxPower();
+              spawnFlash(partner.x + partner.w / 2, partner.y + partner.h / 2, 30, "#818cf8");
+            }
             continue;
           }
         }
