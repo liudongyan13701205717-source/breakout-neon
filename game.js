@@ -1612,9 +1612,11 @@
       }
       clampBallVelocity(b.body);
       const p = b.body.position;
-      // A1 兜底：无论速度怎么变，小球都必须留在世界里（防穿墙/出界）
+      // A1 兜底：只钳水平与顶部防穿墙。底部绝不钳制——
+      // 否则 setPosition 原地改写 p.y 恰好等于移除阈值，p.y > LOGICAL_H+30 永假，
+      // 球被钉在屏幕外永不移除 → loseLife 永不触发（丢球不掉命 bug）。
       const cx = clamp(p.x, b.r, LOGICAL_W - b.r);
-      const cy = clamp(p.y, b.r, LOGICAL_H + 30);
+      const cy = Math.max(p.y, b.r);
       if (cx !== p.x || cy !== p.y) Body.setPosition(b.body, { x: cx, y: cy });
       if (!isFinite(p.x) || !isFinite(p.y) || p.y > LOGICAL_H + 30) { Composite.remove(world, b.body); balls.splice(i, 1); }
     }
