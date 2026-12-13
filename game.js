@@ -19,6 +19,7 @@
   const ACH_KEY = "breakout_achievements";
   const MAP_KEY = "neon-breakout-map-v1";
   const META_KEY = "neon-breakout-meta-v2";
+  const CODEX_KEY = "neon-breakout-codex-v1";
   const RUN_KEY = "neon-breakout-run-v1";
   const MUTE_KEY = "neon-breakout-mute";
   const DAILY_KEY = "neon-breakout-daily-v2";
@@ -51,6 +52,7 @@
     btnExitSave: $("btn-exit-save"), btnExitDiscard: $("btn-exit-discard"),
     screenUpg: $("screen-upgrades"), upgList: $("upgrade-list"), upgCredits: $("upgrade-credits"),
     screenSettings: $("screen-settings"),
+    screenCodex: $("screen-codex"),
     btnContinue: $("btn-continue"), btnUpgrades: $("btn-upgrades"),
     btnMute: $("btn-mute"),
   };
@@ -267,6 +269,75 @@
     } catch (e) {}
   }
   function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) {} }
+
+  // ---------- 收集图鉴 ----------
+  const CODEX_BRICKS = [
+    { type: "normal", name: "普通砖", icon: "▫" },
+    { type: "hard", name: "硬砖", icon: "◼" },
+    { type: "explosive", name: "爆炸砖", icon: "💥" },
+    { type: "indestructible", name: "坚壁", icon: "▦" },
+    { type: "boss", name: "BOSS 核心", icon: "👁" },
+    { type: "phase", name: "相位砖", icon: "◌" },
+    { type: "vortex", name: "引力井", icon: "◉" },
+    { type: "regen", name: "再生砖", icon: "↻" },
+    { type: "coin", name: "金币砖", icon: "💎" },
+    { type: "time", name: "时间砖", icon: "⏱" },
+    { type: "lightning", name: "闪电砖", icon: "⚡" },
+    { type: "portal", name: "传送门", icon: "🌀" },
+    { type: "turret", name: "炮台", icon: "🗼" },
+    { type: "patrol", name: "巡逻砖", icon: "⇄" },
+  ];
+  const CODEX_POWERUPS = [
+    { id: "wide", name: "加宽" }, { id: "multi", name: "多球" }, { id: "slow", name: "减速" },
+    { id: "star", name: "双倍" }, { id: "pierce", name: "穿甲" }, { id: "shock", name: "电磁" },
+  ];
+  let codex = loadCodex();
+  function loadCodex() {
+    try { return JSON.parse(localStorage.getItem(CODEX_KEY)) || { bricks: {}, powerups: {} }; } catch (e) { return { bricks: {}, powerups: {} }; }
+  }
+  function saveCodex() { try { localStorage.setItem(CODEX_KEY, JSON.stringify(codex)); } catch (e) {} }
+  function codexBrick(type) {
+    if (!codex.bricks[type]) { codex.bricks[type] = true; saveCodex(); checkCodexComplete(); }
+  }
+  function codexPowerup(id) {
+    if (!codex.powerups[id]) { codex.powerups[id] = true; saveCodex(); checkCodexComplete(); }
+  }
+  function checkCodexComplete() {
+    const all = CODEX_BRICKS.every((b) => codex.bricks[b.type]) && CODEX_POWERUPS.every((p) => codex.powerups[p.id]);
+    if (all) unlock("codex");
+  }
+  function buildCodexUI() {
+    const grid = document.getElementById("codex-bricks");
+    if (grid) {
+      grid.innerHTML = "";
+      for (const b of CODEX_BRICKS) {
+        const got = !!codex.bricks[b.type];
+        const cell = document.createElement("div");
+        cell.className = "codex-cell" + (got ? "" : " locked");
+        cell.innerHTML = '<div class="codex-icon">' + (got ? b.icon : "？") + '</div><div class="codex-name">' + (got ? b.name : "？？？") + '</div>';
+        grid.appendChild(cell);
+      }
+    }
+    const pgrid = document.getElementById("codex-powerups");
+    if (pgrid) {
+      pgrid.innerHTML = "";
+      for (const p of CODEX_POWERUPS) {
+        const got = !!codex.powerups[p.id];
+        const cell = document.createElement("div");
+        cell.className = "codex-cell" + (got ? "" : " locked");
+        const def = POWERUP_TYPES[p.id];
+        cell.innerHTML = '<div class="codex-icon" style="color:' + (got ? def.color : "#475569") + '">' + (got ? def.label : "？") + '</div><div class="codex-name">' + (got ? p.name : "？？？") + '</div>';
+        pgrid.appendChild(cell);
+      }
+    }
+    const done = document.getElementById("codex-done");
+    if (done) done.classList.toggle("hidden", !(CODEX_BRICKS.every((b) => codex.bricks[b.type]) && CODEX_POWERUPS.every((p) => codex.powerups[p.id])));
+    const cnt = document.getElementById("codex-count");
+    if (cnt) {
+      const got = CODEX_BRICKS.filter((b) => codex.bricks[b.type]).length + CODEX_POWERUPS.filter((p) => codex.powerups[p.id]).length;
+      cnt.textContent = got + "/" + (CODEX_BRICKS.length + CODEX_POWERUPS.length);
+    }
+  }
   function applyMeta(p) {
     p.wide += (meta.up.wide || 0) * 8;
     p.laserCdMul *= Math.pow(0.85, meta.up.laser || 0);
@@ -772,6 +843,7 @@
   }
   function breakBrick(brick, fromChain) {
     if (!brick.alive) return;
+    codexBrick(brick.type);
     if (brick.type === "boss") sfxBossDeath(); else sfxBreak();
     brick.alive = false;
     brick.pendingBreak = true;
@@ -1234,7 +1306,7 @@
     if (els.screenPerk) els.screenPerk.classList.remove("hidden");
   }
   function hideAllScreens() {
-    [els.screenStart, els.screenOver, els.screenComplete, els.screenPerk, els.screenHelp, els.screenPause, els.screenExit, els.screenUpg, els.screenSettings]
+    [els.screenStart, els.screenOver, els.screenComplete, els.screenPerk, els.screenHelp, els.screenPause, els.screenExit, els.screenUpg, els.screenSettings, els.screenCodex]
       .filter(Boolean).forEach((s) => s.classList.add("hidden"));
   }
   function togglePause() {
@@ -2090,6 +2162,7 @@
       if (p.y > LOGICAL_H + 20) { powerups.splice(i, 1); continue; }
       if (p.y + p.r > paddle.y && p.y - p.r < paddle.y + paddle.h && p.x > paddle.x && p.x < paddle.x + paddle.w) {
         applyPowerup(p); powerups.splice(i, 1);
+        codexPowerup(p.type);
         spawnFloat(p.x, p.y, POWERUP_TYPES[p.type].label);
         sfxPower();
       }
@@ -2435,6 +2508,8 @@
   bindBtn("btn-help-close", () => { if (els.screenHelp) els.screenHelp.classList.add("hidden"); });
   bindBtn("btn-settings", () => { updateSettingsUI(); if (els.screenSettings) els.screenSettings.classList.remove("hidden"); });
   bindBtn("btn-settings-close", () => { if (els.screenSettings) els.screenSettings.classList.add("hidden"); });
+  bindBtn("btn-codex", () => { buildCodexUI(); if (els.screenCodex) els.screenCodex.classList.remove("hidden"); });
+  bindBtn("btn-codex-close", () => { if (els.screenCodex) els.screenCodex.classList.add("hidden"); });
   bindBtn("tg-crt", () => setSetting("crt", !(meta.settings && meta.settings.crt !== false)));
   bindBtn("tg-vibration", () => setSetting("vibration", !(meta.settings && meta.settings.vibration !== false)));
   bindBtn("btn-pause-help", () => { if (els.screenHelp) els.screenHelp.classList.remove("hidden"); });
@@ -2469,6 +2544,7 @@
   unlocked = loadAchievements();
   buildDiffRow();
   updateSettingsUI();
+  checkCodexComplete();
   updateHighScoreDisplays();
   updateAchievementDisplay();
   refreshContinue();

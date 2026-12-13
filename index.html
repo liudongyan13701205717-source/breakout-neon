@@ -95,6 +95,7 @@
           <button id="btn-upgrades" class="link-btn" type="button">永久升级</button>
           <button id="btn-continue" class="link-btn hidden" type="button">继续游戏</button>
           <button id="btn-settings" class="link-btn" type="button">设置</button>
+          <button id="btn-codex" class="link-btn" type="button">图鉴</button>
           <button id="btn-help" class="link-btn" type="button">玩法说明</button>
         </div>
       </div>
@@ -149,6 +150,20 @@
           <button id="btn-exit-discard" class="btn" type="button">直接退出</button>
           <button id="btn-exit-cancel" class="btn ghost" type="button">取消</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 收集图鉴 -->
+    <div id="screen-codex" class="overlay hidden">
+      <div class="panel">
+        <h2 class="perk-title">收集图鉴</h2>
+        <p class="perk-subtitle">击碎砖块、拾取道具自动录入（<span id="codex-count">0</span>）</p>
+        <h3 class="codex-sub">砖块</h3>
+        <div id="codex-bricks" class="codex-grid"></div>
+        <h3 class="codex-sub">道具</h3>
+        <div id="codex-powerups" class="codex-grid"></div>
+        <p id="codex-done" class="codex-done hidden">✦ 图鉴集齐！成就「万物图鉴」已解锁</p>
+        <button id="btn-codex-close" class="btn primary" type="button">返回主菜单</button>
       </div>
     </div>
 

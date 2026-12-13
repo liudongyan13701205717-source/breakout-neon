@@ -441,6 +441,19 @@ kbd {
 .diff-pill.active { border-color: var(--cyan); color: var(--cyan); background: rgba(34, 211, 238, 0.1); }
 .diff-pill[data-diff="hell"].active { border-color: #f87171; color: #fca5a5; background: rgba(248, 113, 113, 0.1); }
 
+/* 收集图鉴 */
+.codex-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 10px 0 6px; }
+.codex-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 6px; border-radius: 10px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
+}
+.codex-cell.locked { opacity: 0.45; filter: grayscale(0.6); }
+.codex-icon { font-size: 22px; color: #e0f2fe; }
+.codex-name { font-size: 11px; color: var(--muted); }
+.codex-sub { margin: 12px 0 2px; font-size: 13px; color: var(--cyan); }
+.codex-done { margin: 10px 0; color: #fde68a; font-weight: 700; }
+
 /* 设置面板 */
 .settings-list { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 20px; }
 .setting-row {
