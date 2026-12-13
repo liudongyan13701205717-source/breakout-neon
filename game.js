@@ -2297,9 +2297,21 @@
       arpType: "triangle", arpVol: 0.045, rootVol: 0.05, hat: false,
     },
   };
-  let bgm = { profile: null, step: 0, nextAt: 0, on: false };
+  let bgm = { profile: null, base: null, step: 0, nextAt: 0, on: false };
+  // BOSS 狂暴琶音：小二度紧张音阶
+  const RAGE_ARP = [523.25, 554.37, 622.25, 698.46, 554.37, 622.25, 466.16, 523.25];
+  // 每 tick 现算有效 profile：连击≥8 提速 0.75x；BOSS 半血切狂暴音阶 + 0.85x
+  function bgmEffective() {
+    const base = bgm.base || bgm.profile;
+    if (!base) return null;
+    let tempo = base.tempo, arp = base.arp, rage = false;
+    if (state.combo >= 8) tempo *= 0.75;
+    if (boss && boss.alive && boss.hp < boss.maxHp * 0.5) { tempo *= 0.85; arp = RAGE_ARP; rage = true; }
+    return { tempo, arp, rage };
+  }
   function bgmStart(key) {
     bgm.profile = BGM[key] || BGM.classic;
+    bgm.base = bgm.profile;
     bgm.step = 0;
     bgm.nextAt = (audioCtx ? audioCtx.currentTime : 0) + 0.1;
     bgm.on = true;
@@ -2311,19 +2323,20 @@
     const t = audioCtx.currentTime;
     if (t < bgm.nextAt) return;
     const p = bgm.profile, s = bgm.step;
+    const eff = bgmEffective() || { tempo: p.tempo, arp: p.arp };
     // 低音打拍（每 4 步一个根音）
     if (s % 4 === 0) {
       const root = p.roots[Math.floor(s / 4) % p.roots.length];
-      voice({ freq: root, type: "sine", dur: p.tempo * 1.6, vol: p.rootVol, attack: 0.02 });
-      voice({ freq: root * 2, type: "sine", dur: p.tempo * 0.9, vol: p.rootVol * 0.5, attack: 0.02 });
+      voice({ freq: root, type: "sine", dur: eff.tempo * 1.6, vol: p.rootVol, attack: 0.02 });
+      voice({ freq: root * 2, type: "sine", dur: eff.tempo * 0.9, vol: p.rootVol * 0.5, attack: 0.02 });
     }
-    // 琶音主旋律（8 步循环，高处回落）
-    const n = p.arp[s % p.arp.length];
+    // 琶音主旋律（8 步循环，高处回落；狂暴换紧张音阶）
+    const n = eff.arp[s % eff.arp.length];
     voice({ freq: n, type: p.arpType, dur: p.stepDur * 1.4, vol: p.arpVol, attack: 0.004 });
     if (s % 8 === 7) voice({ freq: n / 2, type: "sine", dur: p.stepDur * 2, vol: p.arpVol * 0.6, attack: 0.01 });
     if (p.hat) noiseVoice({ dur: 0.03, vol: 0.018, hp: 8000, decay: 0.6 });
     bgm.step++;
-    bgm.nextAt = t + p.tempo;
+    bgm.nextAt = t + eff.tempo;
   }
 
   // ---------- 升级面板 ----------
@@ -2414,7 +2427,9 @@
       getPaddle: () => ({ x: paddle.x, y: paddle.y, w: paddle.w, targetX: paddle.targetX }),
       getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo, affix: state.affix || "", difficulty: meta.difficulty || "normal", settings: Object.assign({}, meta.settings) }),
       getBricks: () => bricks.filter((b) => b.alive).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, type: b.type, hp: b.hp, shielded: !!b.shielded, splitLeft: b.splitLeft || 0 })),
-      getBgm: () => ({ on: bgm.on, step: bgm.step, profile: bgm.profile ? Object.keys(bgm.profile).length : 0 }),
+      getBgm: () => { const eff = bgmEffective() || {}; return { on: bgm.on, step: bgm.step, profile: bgm.profile ? Object.keys(bgm.profile).length : 0, effTempo: eff.tempo || 0, rage: !!eff.rage }; },
+      testSetBossHp: (frac) => { if (boss) { boss.hp = Math.max(1, Math.round(boss.maxHp * frac)); } },
+      testKillBoss: () => { if (boss && boss.alive) breakBrick(boss, false); },
       getShots: () => bossShots.map((s) => ({ x: s.x, y: s.y })),
       testStartLevel: (n) => { state.gameMode = "classic"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); },
       testStartEndless: (n, affix) => { state.gameMode = "endless"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); if (affix) applyEliteAffix(affix); },
