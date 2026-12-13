@@ -23,6 +23,8 @@
   const RUN_KEY = "neon-breakout-run-v1";
   const MUTE_KEY = "neon-breakout-mute";
   const DAILY_KEY = "neon-breakout-daily-v2";
+  const WEEKLY_KEY = "neon-breakout-weekly-v1";
+  const STATS_KEY = "neon-breakout-stats-v1";
   const CHRONO_PER = 40;
   const PERFECT_BONUS = 200;
 
@@ -53,6 +55,7 @@
     screenUpg: $("screen-upgrades"), upgList: $("upgrade-list"), upgCredits: $("upgrade-credits"),
     screenSettings: $("screen-settings"),
     screenCodex: $("screen-codex"),
+    screenStats: $("screen-stats"),
     btnContinue: $("btn-continue"), btnUpgrades: $("btn-upgrades"),
     btnMute: $("btn-mute"),
   };
@@ -89,6 +92,8 @@
   let energyReadyNotified = false;
   let heartbeatAt = 0;
   let dailyBest = loadDailyBest();
+  let weeklyBest = loadWeeklyBest();
+  let stats = loadStats();
   let exitContext = "playing";
 
   // ---------- 工具 ----------
@@ -306,6 +311,14 @@
     const all = CODEX_BRICKS.every((b) => codex.bricks[b.type]) && CODEX_POWERUPS.every((p) => codex.powerups[p.id]);
     if (all) unlock("codex");
   }
+  function buildStatsUI() {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+    set("stat-games", stats.games);
+    set("stat-score", stats.score);
+    set("stat-bricks", stats.bricks);
+    set("stat-time", stats.time);
+    set("stat-perfect", stats.perfect);
+  }
   function buildCodexUI() {
     const grid = document.getElementById("codex-bricks");
     if (grid) {
@@ -387,6 +400,20 @@
   function saveHighScore() { try { localStorage.setItem(HIGH_KEY, String(state.highScore)); } catch (e) {} }
   function loadDailyBest() { try { return JSON.parse(localStorage.getItem(DAILY_KEY)) || {}; } catch (e) { return {}; } }
   function saveDailyBest() { try { localStorage.setItem(DAILY_KEY, JSON.stringify(dailyBest)); } catch (e) {} }
+  function loadWeeklyBest() { try { return JSON.parse(localStorage.getItem(WEEKLY_KEY)) || {}; } catch (e) { return {}; } }
+  function saveWeeklyBest() { try { localStorage.setItem(WEEKLY_KEY, JSON.stringify(weeklyBest)); } catch (e) {} }
+  function loadStats() { try { const s = JSON.parse(localStorage.getItem(STATS_KEY)) || {}; return { games: s.games || 0, score: s.score || 0, bricks: s.bricks || 0, time: s.time || 0, perfect: s.perfect || 0 }; } catch (e) { return { games: 0, score: 0, bricks: 0, time: 0, perfect: 0 }; } }
+  function saveStats() { try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {} }
+  // 单局结束累计：总局数/总得分/总击碎/时长/PERFECT；perfect3 跨局成就在此判定
+  function recordGameResult() {
+    stats.games += 1;
+    stats.score += state.score || 0;
+    stats.bricks += (state.runStats && state.runStats.bricks) || 0;
+    stats.perfect += (state.runStats && state.runStats.perfects) || 0;
+    if (state.gameStartTime) stats.time += Math.round((performance.now() - state.gameStartTime) / 1000);
+    saveStats();
+    if (stats.perfect >= 3) unlock("perfect3");
+  }
   function updateHighScoreDisplays() {
     const t = "最高分 " + state.highScore;
     if (els.startHigh) els.startHigh.textContent = t;
@@ -640,6 +667,22 @@
     const d = new Date();
     return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
   }
+  function hashStr(s) {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  // ISO 周键（如 2026-W51），周内稳定
+  function isoWeekKey() {
+    const d = new Date();
+    const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dayNum = date.getUTCDay() || 7;
+    date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+    const weekNo = Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+    return date.getUTCFullYear() + "-W" + String(weekNo).padStart(2, "0");
+  }
+  function weeklySeed() { return hashStr(isoWeekKey() + "-neon-weekly"); }
   function mulberry32(a) {
     return function () {
       a |= 0; a = (a + 0x6D2B79F5) | 0;
@@ -648,9 +691,9 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  function buildDailyLevel() {
+  function buildDailyLevel(seedOverride) {
     clearBricks();
-    const seed = dailySeed();
+    const seed = seedOverride || dailySeed();
     const rng = mulberry32(seed);
     const cols = 13, rows = 7;
     const L = layoutFor(cols);
@@ -797,7 +840,7 @@
   // ---------- 霓虹协议（Roguelike 每关随机增益） ----------
   function applyModifier() {
     state.modPu = 0; state.modSpeed = 1; state.modTime = 1; state.modifierName = "";
-    if (state.gameMode === "daily" || (state.gameMode === "classic" && state.level === 1)) return;
+    if (state.gameMode === "daily" || state.gameMode === "weekly" || (state.gameMode === "classic" && state.level === 1)) return;
     const pool = [
       { name: "疾速协议", apply: () => { state.modSpeed = 1.25; } },
       { name: "富源协议", apply: () => { state.modPu = 0.12; } },
@@ -861,6 +904,7 @@
     if (brick.type === "turret") { if (state.runStats) { state.runStats.turrets++; if (state.runStats.turrets >= 5) unlock("turret"); } }
     if (!fromChain) {
       state.combo++;
+      if (state.runStats) state.runStats.bricks++;
       state.comboExpire = now + 1600 * state.perks.comboMul * (1 + 0.15 * state.perks.comboBonus);
       if (state.combo === 5) showToast("🔥 5 连击！", "combo");
       else if (state.combo === 10) showToast("🔥 10 连击！势不可挡", "combo");
@@ -1150,13 +1194,14 @@
   function startGame(mode) {
     initAudio();
     state.gameMode = mode || "classic";
-    bgmStart(state.gameMode === "daily" ? "classic" : state.gameMode);
+    bgmStart(state.gameMode === "daily" || state.gameMode === "weekly" ? "classic" : state.gameMode);
     els.hud.classList.remove("hidden");
     state.score = 0; state.level = 1;
     state.perks = defaultPerks();
-    if (state.gameMode !== "daily") applyMeta(state.perks);
+    if (state.gameMode !== "daily" && state.gameMode !== "weekly") applyMeta(state.perks);
     state.lives = (DIFF_DEFS[meta.difficulty] || DIFF_DEFS.normal).lives + state.perks.lifeBonus;
     state.energy = state.perks.energyBonus;
+    state.gameStartTime = performance.now();
     startLevel();
   }
   function startLevel() {
@@ -1170,6 +1215,7 @@
     if (state.gameMode === "endless") buildEndlessWave(state.level);
     else if (state.gameMode === "custom") buildCustomLevel(state.customGrid);
     else if (state.gameMode === "daily") buildDailyLevel();
+    else if (state.gameMode === "weekly") buildDailyLevel(weeklySeed());
     else if (state.gameMode === "bossrush") spawnBoss(state.level);
     else buildLevel(state.level - 1);
     if (state.gameMode !== "bossrush" &&
@@ -1186,7 +1232,7 @@
     clearShards();
     state.combo = 0; state.slowUntil = 0; state.bonusUntil = 0; state.laserCd = 0; state.pierceUntil = 0;
     state.chronoBonus = 0; state.perfect = true;
-    state.runStats = { portals: 0, turrets: 0, crits: 0, perfects: 0 };
+    state.runStats = { portals: 0, turrets: 0, crits: 0, perfects: 0, bricks: 0 };
     state.levelTransitioning = false;
     applyModifier();
     state.levelStart = performance.now();
@@ -1212,7 +1258,7 @@
       if (state.runStats) { state.runStats.perfects++; if (state.runStats.perfects >= 3) unlock("perfect3"); }
     }
     if (state.gameMode === "endless" || state.gameMode === "bossrush") { state.level++; startLevel(); return; }
-    if (state.gameMode === "daily") { winGame(); return; }
+    if (state.gameMode === "daily" || state.gameMode === "weekly") { winGame(); return; }
     if (state.level >= TOTAL_LEVELS) { winGame(); return; }
     showPerk();
   }
@@ -1229,6 +1275,7 @@
     state.mode = "complete";
     stopAudio();
     earnCredits();
+    recordGameResult();
     if (state.gameMode === "daily") {
       const today = new Date().toISOString().slice(0, 10);
       const prev = (dailyBest[today] && dailyBest[today].score) || 0;
@@ -1236,6 +1283,15 @@
       meta.credits += state.score > prev ? 100 : 50;
       saveMeta();
       updateDailyBestDisplay();
+    }
+    if (state.gameMode === "weekly") {
+      const wk = isoWeekKey();
+      const prev = (weeklyBest[wk] && weeklyBest[wk].score) || 0;
+      if (state.score > prev) { weeklyBest[wk] = { score: state.score, seed: weeklySeed() }; saveWeeklyBest(); }
+      meta.credits += state.score > prev ? 150 : 80;
+      saveMeta();
+      updateDailyBestDisplay();
+      unlock("weekly1");
     }
     if (state.gameMode === "classic" && meta.difficulty === "hell") unlock("hell");
     if (state.gameMode === "classic") unlock("lvl10");
@@ -1267,6 +1323,7 @@
     state.mode = "over";
     stopAudio();
     removeBoss();
+    recordGameResult();
     if (state.gameMode === "daily") {
       const today = new Date().toISOString().slice(0, 10);
       const prev = (dailyBest[today] && dailyBest[today].score) || 0;
@@ -1306,7 +1363,7 @@
     if (els.screenPerk) els.screenPerk.classList.remove("hidden");
   }
   function hideAllScreens() {
-    [els.screenStart, els.screenOver, els.screenComplete, els.screenPerk, els.screenHelp, els.screenPause, els.screenExit, els.screenUpg, els.screenSettings, els.screenCodex]
+    [els.screenStart, els.screenOver, els.screenComplete, els.screenPerk, els.screenHelp, els.screenPause, els.screenExit, els.screenUpg, els.screenSettings, els.screenCodex, els.screenStats]
       .filter(Boolean).forEach((s) => s.classList.add("hidden"));
   }
   function togglePause() {
@@ -1348,6 +1405,7 @@
   }
   function doExit() {
     if (els.screenExit) els.screenExit.classList.add("hidden");
+    recordGameResult();
     goMenu();
   }
 
@@ -2510,6 +2568,9 @@
   bindBtn("btn-settings-close", () => { if (els.screenSettings) els.screenSettings.classList.add("hidden"); });
   bindBtn("btn-codex", () => { buildCodexUI(); if (els.screenCodex) els.screenCodex.classList.remove("hidden"); });
   bindBtn("btn-codex-close", () => { if (els.screenCodex) els.screenCodex.classList.add("hidden"); });
+  bindBtn("btn-start-weekly", () => { startGame("weekly"); });
+  bindBtn("btn-stats", () => { buildStatsUI(); if (els.screenStats) els.screenStats.classList.remove("hidden"); });
+  bindBtn("btn-stats-close", () => { if (els.screenStats) els.screenStats.classList.add("hidden"); });
   bindBtn("tg-crt", () => setSetting("crt", !(meta.settings && meta.settings.crt !== false)));
   bindBtn("tg-vibration", () => setSetting("vibration", !(meta.settings && meta.settings.vibration !== false)));
   bindBtn("btn-pause-help", () => { if (els.screenHelp) els.screenHelp.classList.remove("hidden"); });
@@ -2573,6 +2634,16 @@
         return "ok";
       },
       testKillBoss: () => { if (boss && boss.alive) breakBrick(boss, false); },
+      testWinNow: () => {
+        let guard = 0;
+        while (guard++ < 60) {
+          const b = bricks.find((x) => x.alive && x.breakable && (x.type !== "regen" || x.regenLeft > 0));
+          if (!b) break;
+          b.hp = 1; b.regenLeft = 0;
+          damageBrick(b);
+        }
+        return bricks.filter((x) => x.alive && x.breakable).length;
+      },
       getShots: () => bossShots.map((s) => ({ x: s.x, y: s.y })),
       testStartLevel: (n) => { state.gameMode = "classic"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); },
       testStartEndless: (n, affix) => { state.gameMode = "endless"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); if (affix) applyEliteAffix(affix); },
@@ -2584,6 +2655,7 @@
       testShockwave: (big) => shockwaveRing(450, 300, "#f43f5e", !!big),
       getCredits: () => meta.credits,
       getRunStats: () => state.runStats || { portals: -1 },
+      getStats: () => stats,
       testSetPerk: (k, v) => { state.perks[k] = v; },
       launchBallAt: (angle) => {
         const b = balls.find((bb) => bb.stuck);

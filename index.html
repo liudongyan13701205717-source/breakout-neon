@@ -77,6 +77,10 @@
             <span class="mode-name">每日挑战</span>
             <span class="mode-desc" id="daily-desc">每日唯一地图 · 挑战最高分</span>
           </button>
+          <button id="btn-start-weekly" class="mode-card daily" type="button">
+            <span class="mode-name">每周挑战</span>
+            <span class="mode-desc">每周唯一地图 · 更高奖励</span>
+          </button>
         </div>
 
         <p class="controls-hint">
@@ -96,6 +100,7 @@
           <button id="btn-continue" class="link-btn hidden" type="button">继续游戏</button>
           <button id="btn-settings" class="link-btn" type="button">设置</button>
           <button id="btn-codex" class="link-btn" type="button">图鉴</button>
+          <button id="btn-stats" class="link-btn" type="button">统计</button>
           <button id="btn-help" class="link-btn" type="button">玩法说明</button>
         </div>
       </div>
@@ -164,6 +169,21 @@
         <div id="codex-powerups" class="codex-grid"></div>
         <p id="codex-done" class="codex-done hidden">✦ 图鉴集齐！成就「万物图鉴」已解锁</p>
         <button id="btn-codex-close" class="btn primary" type="button">返回主菜单</button>
+      </div>
+    </div>
+
+    <!-- 统计 -->
+    <div id="screen-stats" class="overlay hidden">
+      <div class="panel">
+        <h2 class="perk-title">生涯统计</h2>
+        <div class="stats-grid">
+          <div class="stat-cell"><div class="stat-num" id="stat-games">0</div><div class="stat-k">总局数</div></div>
+          <div class="stat-cell"><div class="stat-num" id="stat-score">0</div><div class="stat-k">累计得分</div></div>
+          <div class="stat-cell"><div class="stat-num" id="stat-bricks">0</div><div class="stat-k">击碎砖块</div></div>
+          <div class="stat-cell"><div class="stat-num" id="stat-time">0</div><div class="stat-k">游戏时长(秒)</div></div>
+          <div class="stat-cell"><div class="stat-num" id="stat-perfect">0</div><div class="stat-k">PERFECT 次数</div></div>
+        </div>
+        <button id="btn-stats-close" class="btn primary" type="button">返回主菜单</button>
       </div>
     </div>
 
