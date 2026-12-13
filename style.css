@@ -215,7 +215,7 @@ body {
 
 /* ---------- 覆盖层（不透明底，文字绝不被画布穿透） ---------- */
 .overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: var(--z-overlay);
   display: flex;
@@ -482,4 +482,16 @@ kbd {
   .upgrade-list { grid-template-columns: 1fr 1fr; }
   .hud-right .energy-track { width: 90px; }
   .hud { padding-right: 16px; }
+}
+
+/* 手机触屏适配 */
+@media (max-width: 700px) {
+  .hud { font-size: 11px; padding: 8px 10px; }
+  .panel { max-height: 86vh; overflow-y: auto; }
+  .editor-code { max-height: 40vh; overflow-y: auto; }
+  .link-btn, .diff-pill, .mode-card, .perk-card, .return-btn,
+  .panel button, .upgrade-card button { min-height: 44px; }
+  .hud-btn { min-width: 44px; min-height: 44px; }
+  .title { font-size: 30px; }
+  .mode-desc { font-size: 12px; }
 }

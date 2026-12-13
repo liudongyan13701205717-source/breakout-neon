@@ -243,8 +243,22 @@
   ];
   let meta = loadMeta();
   function loadMeta() {
-    try { const o = JSON.parse(localStorage.getItem(META_KEY)); if (o && o.up) { if (!o.difficulty) o.difficulty = "normal"; return o; } } catch (e) {}
-    return { credits: 0, up: {}, difficulty: "normal" };
+    try {
+      const o = JSON.parse(localStorage.getItem(META_KEY));
+      if (o && o.up) {
+        if (!o.difficulty) o.difficulty = "normal";
+        o.settings = Object.assign({ crt: true, vibration: true }, o.settings || {});
+        return o;
+      }
+    } catch (e) {}
+    return { credits: 0, up: {}, difficulty: "normal", settings: { crt: true, vibration: true } };
+  }
+  // 震动反馈（设置可关；桌面端 navigator.vibrate 通常不存在）
+  function vibrate(pattern) {
+    try {
+      if (meta.settings && meta.settings.vibration === false) return;
+      if (navigator.vibrate) navigator.vibrate(pattern);
+    } catch (e) {}
   }
   function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) {} }
   function applyMeta(p) {
@@ -748,7 +762,7 @@
       if (state.combo >= 4) unlock("combo");
     }
     maybeDropPowerup(brick.x + brick.w / 2, brick.y + brick.h / 2);
-    if (brick.type === "boss") { unlock("boss"); removeBoss(); spawnFlash(brick.x + brick.w / 2, brick.y + brick.h / 2, 160, "#a78bfa"); }
+    if (brick.type === "boss") { unlock("boss"); removeBoss(); spawnFlash(brick.x + brick.w / 2, brick.y + brick.h / 2, 160, "#a78bfa"); vibrate([100, 50, 100]); }
     if (brick.type === "explosive") { timeFreeze = 90; chainExplode(brick); shockwaveRing(brick.x + brick.w / 2, brick.y + brick.h / 2, brick.color); }
     if (brick.type === "vortex") unlock("vortex");
     if (brick.type === "coin") { meta.credits += brick.credits || 3; saveMeta(); spawnFloat(brick.x + brick.w / 2, brick.y - 6, "💎+" + (brick.credits || 3)); if (els.upgCredits) els.upgCredits.textContent = "霓虹币 " + meta.credits; }
@@ -960,6 +974,18 @@
   canvas.addEventListener("mousemove", (e) => { if (state.mode === "playing" || state.mode === "editor") onMove(e.clientX); });
   canvas.addEventListener("click", () => { if (state.mode === "playing") launchBall(); });
   canvas.addEventListener("touchmove", (e) => { if (e.touches[0]) { onMove(e.touches[0].clientX); e.preventDefault(); } }, { passive: false });
+  // 触屏：单指点按发射、按住 ≥400ms 发激光（一次接触只发一发）、双指暂停。
+  // preventDefault 抑制合成 click，避免 tap 二次发射。
+  let touchHeldSince = 0, touchFired = false;
+  canvas.addEventListener("touchstart", (e) => {
+    if (state.mode !== "playing") return;
+    e.preventDefault();
+    if (e.touches.length >= 2) { togglePause(); touchHeldSince = 0; return; }
+    touchHeldSince = now; touchFired = false;
+    launchBall();
+  }, { passive: false });
+  canvas.addEventListener("touchend", () => { touchHeldSince = 0; }, { passive: true });
+  canvas.addEventListener("touchcancel", () => { touchHeldSince = 0; }, { passive: true });
 
   const keys = {};
   window.addEventListener("keydown", (e) => {
@@ -1103,6 +1129,7 @@
     state.combo = 0;
     state.perfect = false;
     addShake(12, 400);
+    vibrate(200);
     if (state.lives <= 0) { gameOver(); return; }
     resetBall();
   }
@@ -1880,6 +1907,9 @@
       if (!isFinite(p.x) || !isFinite(p.y) || p.y > LOGICAL_H + 30) { Composite.remove(world, b.body); balls.splice(i, 1); }
     }
     if (state.mode === "playing" && balls.length === 0 && !state.levelTransitioning) { loseLife(); }
+
+    // 触屏长按 → 激光（一次接触只发一发）
+    if (touchHeldSince && !touchFired && now - touchHeldSince >= 400) { touchFired = true; fireLaser(); }
 
     // 激光充能 → 射出厚光束
     if (pendingLaser && now >= laserChargeUntil) {
