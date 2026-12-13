@@ -1079,6 +1079,7 @@
     state.levelTransitioning = false;
     applyModifier();
     state.levelStart = performance.now();
+    seedStars();
     state.mode = "playing";
     hideAllScreens();
     showReturn(true);
@@ -1486,13 +1487,61 @@
     b = Math.min(255, Math.round(b + (255 - b) * amt));
     return "rgb(" + r + "," + g + "," + b + ")";
   }
+  // 三层视差星空（速度 0.2/0.5/1.0，startLevel 重播种）
+  const STAR_LAYERS = [[60, 0.2, 1.2], [40, 0.5, 1.8], [25, 1.0, 2.5]];
+  let stars = [];
+  function seedStars() {
+    stars = [];
+    STAR_LAYERS.forEach(([n, sp, size], li) => {
+      for (let i = 0; i < n; i++) stars.push({ x: Math.random() * LOGICAL_W, y: Math.random() * LOGICAL_H, sp, size, layer: li, tw: Math.random() * PI2 });
+    });
+  }
+  seedStars();
   function starfield() {
-    ctx.fillStyle = "rgba(255,255,255,0.5)";
-    for (let i = 0; i < 60; i++) {
-      const x = (i * 137.5) % LOGICAL_W;
-      const y = (i * 89.3) % LOGICAL_H;
-      ctx.fillRect(x, y, 1.5, 1.5);
+    for (const s of stars) {
+      s.y += s.sp;
+      if (s.y > LOGICAL_H) { s.y = -2; s.x = Math.random() * LOGICAL_W; }
+      const a = 0.22 + 0.14 * s.layer + 0.12 * Math.sin(now / 700 + s.tw);
+      ctx.globalAlpha = Math.max(0.08, a);
+      ctx.fillStyle = s.layer === 2 ? "#bae6fd" : "#e0f2fe";
+      ctx.fillRect(s.x, s.y, s.size, s.size);
     }
+    ctx.globalAlpha = 1;
+    drawGrid();
+  }
+  // 霓虹网格地平线
+  function drawGrid() {
+    ctx.save();
+    ctx.globalAlpha = 0.12;
+    ctx.strokeStyle = "#22d3ee";
+    ctx.lineWidth = 1;
+    const horizon = LOGICAL_H * 0.62;
+    for (let i = 0; i <= 12; i++) {
+      const x = (i / 12) * LOGICAL_W;
+      ctx.beginPath();
+      ctx.moveTo(LOGICAL_W / 2 + (x - LOGICAL_W / 2) * 0.35, horizon);
+      ctx.lineTo(x, LOGICAL_H);
+      ctx.stroke();
+    }
+    for (let j = 1; j <= 6; j++) {
+      const t = j / 6;
+      const y = horizon + (LOGICAL_H - horizon) * t * t;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(LOGICAL_W, y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // CRT 扫描线 + 四角暗角（设置可关）
+  function drawCrt() {
+    if (meta.settings && meta.settings.crt === false) return;
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,0.06)";
+    for (let y = 0; y < LOGICAL_H; y += 4) ctx.fillRect(0, y, LOGICAL_W, 2);
+    const vg = ctx.createRadialGradient(LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.45, LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.85);
+    vg.addColorStop(0, "rgba(0,0,0,0)");
+    vg.addColorStop(1, "rgba(0,0,0,0.35)");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.restore();
   }
   function drawBrick(b) {
     if (!b.alive) return;
@@ -1803,6 +1852,7 @@
       ctx.save(); ctx.globalAlpha = screenFlashA; ctx.fillStyle = screenFlashColor;
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H); ctx.restore();
     }
+    drawCrt();
     syncHud();
   }
 
@@ -2347,6 +2397,7 @@
       testStartEndless: (n, affix) => { state.gameMode = "endless"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); if (affix) applyEliteAffix(affix); },
       testDamageBrick: (i) => { const alive = bricks.filter((b) => b.alive); if (alive[i]) damageBrick(alive[i]); return alive.length; },
       setDifficulty: (d) => setDifficulty(d),
+      getStars: () => stars.map((s) => ({ x: Math.round(s.x), y: Math.round(s.y), layer: s.layer })),
       launchBallAt: (angle) => {
         const b = balls.find((bb) => bb.stuck);
         if (!b) return false;
