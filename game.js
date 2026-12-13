@@ -105,6 +105,9 @@
       case 9: return { type: "coin", hp: 1, color: "#fbbf24", points: 50, credits: 3 };
       case 10: return { type: "time", hp: 1, color: "#22d3ee", points: 20, chrono: 8 };
       case 11: return { type: "lightning", hp: 1, color: "#60a5fa", points: 25 };
+      case 12: return { type: "portal", hp: 1, color: "#818cf8", points: 30 };
+      case 13: return { type: "turret", hp: 2, color: "#f97316", points: 35 };
+      case 14: return { type: "patrol", hp: 1, color: "#38bdf8", points: 25 };
       default: return { type: "normal", hp: 1, color: BRICK_COLORS[r % BRICK_COLORS.length], points: 10 };
     }
   }
@@ -347,7 +350,11 @@
     const old = Composite.allBodies(world).filter((b) => b.plugin && b.plugin.type === "brick");
     for (const b of old) Composite.remove(world, b);
     bricks = [];
+    portalQueue = [];
   }
+  // 传送门自动配对：每关先出现的 portal 与下一个 portal 配成一对
+  let portalQueue = [];
+  let portalPairSeq = 0;
   function layoutFor(cols) {
     const padTop = 90, padSide = 30, gap = 8, brickH = 26;
     const brickW = (LOGICAL_W - padSide * 2 - gap * (cols - 1)) / cols;
@@ -370,6 +377,12 @@
     if (spec.type === "vortex") { brick.spin = 0; }
     if (spec.type === "coin") brick.credits = spec.credits;
     if (spec.type === "time") brick.chrono = spec.chrono;
+    if (spec.type === "portal") {
+      if (portalQueue.length) { brick.pairId = portalQueue[0].pairId; portalQueue.shift(); }
+      else { brick.pairId = ++portalPairSeq; portalQueue.push(brick); }
+      brick.portalCd = 0;
+    }
+    if (spec.type === "turret") brick.fireAt = now + 2000 + Math.random() * 2000;
     const body = Bodies.rectangle(x + L.brickW / 2, y + L.brickH / 2, L.brickW, L.brickH, {
       isStatic: true, restitution: 1, friction: 0,
     });
@@ -758,6 +771,22 @@
         }
         // 穿甲：直接击穿，不改变球速
         if (now < state.pierceUntil) { breakBrick(brick, false); continue; }
+        // 传送门：300ms 冷却内不重复传送；无存活配对则按普通砖处理
+        if (brick.type === "portal") {
+          const partner = bricks.find((o) => o !== brick && o.alive && o.type === "portal" && o.pairId === brick.pairId);
+          if (partner && now > (brick.portalCd || 0)) {
+            const v = ballBody.velocity;
+            const dir = Math.hypot(v.x, v.y) || 1;
+            Body.setPosition(ballBody, {
+              x: partner.x + partner.w / 2 + (v.x / dir) * 20,
+              y: partner.y + partner.h / 2 + (v.y / dir) * 20,
+            });
+            brick.portalCd = now + 300; partner.portalCd = now + 300;
+            sfxPower();
+            spawnFlash(partner.x + partner.w / 2, partner.y + partner.h / 2, 30, "#818cf8");
+            continue;
+          }
+        }
         if (brick.type === "boss") { bossDamageAt(brick, ballBody.position.x, ballBody.position.y, 1); continue; }
         brick.hp--;
         sfxHit();
@@ -1114,7 +1143,8 @@
     { code: 0, name: "橡皮" }, { code: 1, name: "普通" }, { code: 2, name: "硬砖" },
     { code: 3, name: "爆炸" }, { code: 4, name: "坚壁" }, { code: 6, name: "相位" },
     { code: 7, name: "引力" }, { code: 8, name: "再生" }, { code: 9, name: "金币" },
-    { code: 10, name: "时间" }, { code: 11, name: "闪电" },
+    { code: 10, name: "时间" }, { code: 11, name: "闪电" }, { code: 12, name: "传送门" },
+    { code: 13, name: "炮台" }, { code: 14, name: "巡逻" },
   ];
   const editor = { grid: null, brush: 1, hoverC: -1, hoverR: -1 };
   function newEditorGrid() { const g = []; for (let r = 0; r < ED.rows; r++) g.push(new Array(ED.cols).fill(0)); return g; }
@@ -1370,6 +1400,44 @@
       ctx.stroke();
       ctx.restore();
     }
+    if (b.type === "portal") {
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      b.spin = (b.spin || 0) + 0.06;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.rotate(b.spin);
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.shadowBlur = 12; ctx.shadowColor = "#818cf8";
+      ctx.strokeStyle = "#c7d2fe"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, b.w * 0.3, 0, Math.PI * 1.4); ctx.stroke();
+      ctx.rotate(Math.PI);
+      ctx.beginPath(); ctx.arc(0, 0, b.w * 0.3, 0, Math.PI * 1.4); ctx.stroke();
+      ctx.restore();
+    }
+    if (b.type === "turret") {
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      const charge = clamp(1 - ((b.fireAt || now) - now) / 2000, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "#fdba74"; ctx.shadowBlur = 10; ctx.shadowColor = "#f97316";
+      ctx.beginPath(); ctx.arc(cx, cy + b.h * 0.18, b.w * 0.18, 0, PI2); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fillRect(b.x + 4, b.y + b.h - 5, b.w - 8, 3);
+      ctx.fillStyle = "#fde68a"; ctx.fillRect(b.x + 4, b.y + b.h - 5, (b.w - 8) * charge, 3);
+      ctx.restore();
+    }
+    if (b.type === "patrol") {
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy); ctx.lineTo(cx - 4, cy - 5);
+      ctx.moveTo(cx - 10, cy); ctx.lineTo(cx - 4, cy + 5);
+      ctx.moveTo(cx + 10, cy); ctx.lineTo(cx + 4, cy - 5);
+      ctx.moveTo(cx + 10, cy); ctx.lineTo(cx + 4, cy + 5);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.globalAlpha = 1;
   }
   function drawPaddle() {
@@ -1599,6 +1667,36 @@
         const d = Math.hypot(dx, dy) || 1;
         const f = Math.min(0.5, 60 / d);
         Body.setVelocity(ball.body, { x: v.x + dx / d * f, y: v.y + dy / d * f });
+      }
+    }
+
+    // 炮台砖：周期性向挡板发射弹幕
+    for (const b of bricks) {
+      if (!b.alive || b.type !== "turret") continue;
+      if (now < (b.fireAt || 0)) continue;
+      b.fireAt = now + Math.max(1400, 2600 - state.level * 100);
+      bossShots.push({ x: b.x + b.w / 2, y: b.y + b.h, vx: 0, vy: 4 + state.level * 0.3, r: 5 });
+      sfxBossFire();
+      spawnFlash(b.x + b.w / 2, b.y + b.h, 16, "#f97316");
+    }
+
+    // 巡逻砖：同排一组，整体左右往返（每帧位移 ≤2px 防穿透，范围钳在墙内）
+    const patrolGroups = {};
+    for (const b of bricks) {
+      if (!b.alive || b.type !== "patrol") continue;
+      (patrolGroups[b.gy] = patrolGroups[b.gy] || []).push(b);
+    }
+    for (const gy in patrolGroups) {
+      const group = patrolGroups[gy];
+      const offset = Math.sin(now / 1100 + Number(gy) * 0.9) * 24;
+      for (const b of group) {
+        if (b.baseX === undefined) b.baseX = b.x;
+        const targetCx = clamp(b.baseX + offset + b.w / 2, 30 + b.w / 2, LOGICAL_W - 30 - b.w / 2);
+        let dx = clamp(targetCx - (b.x + b.w / 2), -2, 2);
+        if (Math.abs(dx) > 0.05) {
+          b.x += dx;
+          if (b.body) Body.setPosition(b.body, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+        }
       }
     }
 
@@ -2028,6 +2126,15 @@
       getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo }),
       getBricks: () => bricks.filter((b) => b.alive).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, type: b.type, hp: b.hp })),
       getBgm: () => ({ on: bgm.on, step: bgm.step, profile: bgm.profile ? Object.keys(bgm.profile).length : 0 }),
+      getShots: () => bossShots.map((s) => ({ x: s.x, y: s.y })),
+      launchBallAt: (angle) => {
+        const b = balls.find((bb) => bb.stuck);
+        if (!b) return false;
+        Body.setStatic(b.body, false);
+        Body.setVelocity(b.body, { x: Math.cos(angle) * ballSpeed(), y: Math.sin(angle) * ballSpeed() });
+        b.stuck = false;
+        return true;
+      },
       testToast: (text, type) => showToast(text, type),
       setEnergy: (v) => { state.energy = v; if (v >= 100 && !energyReadyNotified) { energyReadyNotified = true; showToast("⚡ 超载就绪！按 G 释放", "combo"); screenFlashFx("#fde68a", 0.25); voice({ freq: 880, slideTo: 1320, type: "sine", dur: 0.15, vol: 0.06 }); } },
       testPerfect: () => { state.perfect = true; state.score += PERFECT_BONUS; showToast("PERFECT 无伤清场 +" + PERFECT_BONUS, "perfect"); screenFlashFx("#a3e635", 0.3); },
