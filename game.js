@@ -65,6 +65,7 @@
     mode: "start",
     gameMode: "classic",
     score: 0, level: 1, lives: STARTING_LIVES,
+    shieldBar: null,
     combo: 0, comboExpire: 0,
     slowUntil: 0, bonusUntil: 0,
     laserCd: 0, laserKills: 0,
@@ -230,7 +231,7 @@
     { id: "time",  name: "时间大师", icon: "⏱", desc: "时间奖励 ×1.5",          apply: (p) => { p.timeMul *= 1.5; } },
   ];
   function defaultPerks() {
-    return { wide: 0, laserCdMul: 1, extraBalls: 0, comboMul: 1, puChance: 0.2, timeMul: 1, lifeBonus: 0, energyBonus: 0, comboBonus: 0 };
+    return { wide: 0, laserCdMul: 1, extraBalls: 0, comboMul: 1, puChance: 0.2, timeMul: 1, lifeBonus: 0, energyBonus: 0, comboBonus: 0, coinMul: 1, critChance: 0 };
   }
   function laserCdMax() { return LASER_CD * state.perks.laserCdMul; }
 
@@ -241,6 +242,10 @@
     { id: "energy", name: "蓄能核芯", icon: "🔋", desc: "起始能量 +20",         max: 3, cost: (l) => 100 + l * 70 },
     { id: "combo",  name: "连击稳定", icon: "🔥", desc: "连击衰减更慢",         max: 3, cost: (l) => 100 + l * 70 },
     { id: "magnet", name: "磁吸力场", icon: "✸", desc: "道具掉落概率 +5%",      max: 3, cost: (l) => 90 + l * 60 },
+    { id: "multiball",  name: "多球核心", icon: "⚪", desc: "起始球 +1",                 max: 2, cost: (l) => 200 + l * 120 },
+    { id: "shield",     name: "开局护壁", icon: "🛡", desc: "每关开局挡板上方一次性护壁（耐久 3）", max: 1, cost: () => 300 },
+    { id: "magnetcoin", name: "金币磁吸", icon: "💎", desc: "金币砖收益 +50%",           max: 2, cost: (l) => 160 + l * 90 },
+    { id: "crit",       name: "暴击核心", icon: "✦", desc: "击碎 10% 概率双倍分",        max: 3, cost: (l) => 180 + l * 110 },
   ];
   let meta = loadMeta();
   function loadMeta() {
@@ -269,6 +274,9 @@
     p.lifeBonus = meta.up.life || 0;
     p.energyBonus = (meta.up.energy || 0) * 20;
     p.comboBonus = meta.up.combo || 0;
+    p.extraBalls += meta.up.multiball || 0;
+    p.coinMul = 1 + (meta.up.magnetcoin || 0) * 0.5;
+    p.critChance = (meta.up.crit || 0) * 0.1;
   }
 
   const ACH_DEFS = [
@@ -781,9 +789,15 @@
     if (brick.type === "boss") { unlock("boss"); removeBoss(); spawnFlash(brick.x + brick.w / 2, brick.y + brick.h / 2, 160, "#a78bfa"); vibrate([100, 50, 100]); }
     if (brick.type === "explosive") { timeFreeze = 90; chainExplode(brick); shockwaveRing(brick.x + brick.w / 2, brick.y + brick.h / 2, brick.color, brick.w >= 40 || brick.type === "boss"); }
     if (brick.type === "vortex") unlock("vortex");
-    if (brick.type === "coin") { meta.credits += brick.credits || 3; saveMeta(); spawnFloat(brick.x + brick.w / 2, brick.y - 6, "💎+" + (brick.credits || 3)); if (els.upgCredits) els.upgCredits.textContent = "霓虹币 " + meta.credits; }
+    if (brick.type === "coin") { const gain = Math.round((brick.credits || 3) * (state.perks.coinMul || 1)); meta.credits += gain; saveMeta(); spawnFloat(brick.x + brick.w / 2, brick.y - 6, "💎+" + gain); if (els.upgCredits) els.upgCredits.textContent = "霓虹币 " + meta.credits; }
     if (brick.type === "time") { state.chronoBonus += brick.chrono || 8; spawnFloat(brick.x + brick.w / 2, brick.y - 6, "⏱+" + (brick.chrono || 8)); }
     if (brick.type === "lightning") { chainLightning(brick); }
+    // 暴击：击碎后按暴击率追加一次同额得分（双倍）
+    if ((state.perks.critChance || 0) > 0 && Math.random() < state.perks.critChance) {
+      addScore(brick.points);
+      spawnFloat(brick.x + brick.w / 2, brick.y - 16, "暴击！");
+      voice({ freq: 990, slideTo: 1480, type: "sine", dur: 0.1, vol: 0.05 });
+    }
     if (brick.splitLeft > 0) {
       brick.splitLeft = 0;
       const sw = brick.w * 0.6, sh = brick.h * 0.6;
@@ -1080,6 +1094,8 @@
     resetBall();
     for (let i = 0; i < state.perks.extraBalls; i++)
       spawnBall(paddle.x + paddle.w / 2 + (i % 2 ? 22 : -22), paddle.y - 12, 0, 0, true);
+    // 开局护壁升级：挡板上方一次性护壁（耐久 3）
+    state.shieldBar = (meta.up.shield || 0) > 0 ? { hp: 3 } : null;
     particles = []; floats = []; powerups = []; lasers = []; bossShots = [];
     clearShards();
     state.combo = 0; state.slowUntil = 0; state.bonusUntil = 0; state.laserCd = 0; state.pierceUntil = 0;
@@ -1709,6 +1725,14 @@
     ctx.globalAlpha = 0.35; ctx.fillStyle = "#fff";
     roundRect(paddle.x + 4, paddle.y + 3, paddle.w - 8, 4, 3); ctx.fill();
     ctx.globalAlpha = 1;
+    if (state.shieldBar && state.shieldBar.hp > 0) {
+      const sy = paddle.y - 12;
+      ctx.save();
+      ctx.shadowBlur = 10; ctx.shadowColor = "#5eead4";
+      ctx.fillStyle = "rgba(94,234,212,0.75)";
+      roundRect(paddle.x, sy, paddle.w, 5, 3); ctx.fill();
+      ctx.restore();
+    }
   }
   function drawBall(b) {
     const p = b.body.position;
@@ -1943,6 +1967,22 @@
         if (Math.abs(nx - b.x) > 0.001) {
           b.x = nx;
           if (b.body) Body.setPosition(b.body, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+        }
+      }
+    }
+
+    // 开局护壁：球下落穿越护壁线 → 反弹 + 耐久-1
+    if (state.shieldBar && state.shieldBar.hp > 0) {
+      const sy = paddle.y - 12;
+      for (const b of balls) {
+        if (b.stuck) continue;
+        const p = b.body.position, v = b.body.velocity;
+        if (v.y > 0 && p.y + b.r >= sy && p.y + b.r <= sy + 9 && p.x >= paddle.x - 6 && p.x <= paddle.x + paddle.w + 6) {
+          Body.setVelocity(b.body, { x: v.x, y: -Math.abs(v.y) });
+          state.shieldBar.hp--;
+          spawnFlash(b.body.position.x, sy, 24, "#5eead4");
+          voice({ freq: 620, slideTo: 880, type: "triangle", dur: 0.08, vol: 0.05 });
+          if (state.shieldBar.hp <= 0) { state.shieldBar = null; spawnFloat(paddle.x + paddle.w / 2, sy - 10, "护壁破碎"); }
         }
       }
     }
@@ -2425,7 +2465,7 @@
         stuck: b.stuck, r: b.r,
       })),
       getPaddle: () => ({ x: paddle.x, y: paddle.y, w: paddle.w, targetX: paddle.targetX }),
-      getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo, affix: state.affix || "", difficulty: meta.difficulty || "normal", settings: Object.assign({}, meta.settings) }),
+      getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo, affix: state.affix || "", difficulty: meta.difficulty || "normal", settings: Object.assign({}, meta.settings), shieldBar: state.shieldBar ? state.shieldBar.hp : 0 }),
       getBricks: () => bricks.filter((b) => b.alive).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, type: b.type, hp: b.hp, shielded: !!b.shielded, splitLeft: b.splitLeft || 0 })),
       getBgm: () => { const eff = bgmEffective() || {}; return { on: bgm.on, step: bgm.step, profile: bgm.profile ? Object.keys(bgm.profile).length : 0, effTempo: eff.tempo || 0, rage: !!eff.rage }; },
       testSetBossHp: (frac) => { if (boss) { boss.hp = Math.max(1, Math.round(boss.maxHp * frac)); } },
@@ -2439,6 +2479,8 @@
       testSetCombo: (n) => { state.combo = n; state.comboExpire = now + 999999; },
       getFlashCount: () => flashes.length,
       testShockwave: (big) => shockwaveRing(450, 300, "#f43f5e", !!big),
+      getCredits: () => meta.credits,
+      testSetPerk: (k, v) => { state.perks[k] = v; },
       launchBallAt: (angle) => {
         const b = balls.find((bb) => bb.stuck);
         if (!b) return false;
