@@ -243,8 +243,8 @@
   ];
   let meta = loadMeta();
   function loadMeta() {
-    try { const o = JSON.parse(localStorage.getItem(META_KEY)); if (o && o.up) return o; } catch (e) {}
-    return { credits: 0, up: {} };
+    try { const o = JSON.parse(localStorage.getItem(META_KEY)); if (o && o.up) { if (!o.difficulty) o.difficulty = "normal"; return o; } } catch (e) {}
+    return { credits: 0, up: {}, difficulty: "normal" };
   }
   function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) {} }
   function applyMeta(p) {
@@ -331,7 +331,27 @@
     if (Math.abs(cur - paddle.w) > 0.5) createPaddleBody();
   }
 
-  function ballSpeed() { return 6 * (state.modSpeed || 1); }
+  function ballSpeed() { return 6 * (state.modSpeed || 1) * (DIFF_DEFS[meta.difficulty] || DIFF_DEFS.normal).speed; }
+  // ---------- 难度分层 ----------
+  const DIFF_DEFS = {
+    chill: { lives: 5, speed: 0.85, score: 0.7, label: "休闲" },
+    normal: { lives: 3, speed: 1, score: 1, label: "标准" },
+    hell: { lives: 1, speed: 1.15, score: 2, label: "地狱" },
+  };
+  function setDifficulty(d) {
+    if (!DIFF_DEFS[d]) return;
+    meta.difficulty = d;
+    saveMeta();
+    buildDiffRow();
+    sfxUI();
+  }
+  function buildDiffRow() {
+    const row = document.getElementById("diff-row");
+    if (!row) return;
+    row.querySelectorAll(".diff-pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.diff === meta.difficulty);
+    });
+  }
   // 防卡死核心守卫（每帧在 Engine.update 之后再次调用，避免碰撞解算把 vy 重新压平）
   // 四重保险：零速/NaN 重发射 · 总速下限 · 最小垂直分量+最小反弹角 · 低幅随机微扰
   function clampBallVelocity(body) {
@@ -675,7 +695,7 @@
   function addScore(base) {
     let pts = Math.round(base * comboMult());
     if (now < state.bonusUntil) pts *= 2;
-    state.score += pts;
+    state.score += Math.round(pts * (DIFF_DEFS[meta.difficulty] || DIFF_DEFS.normal).score);
   }
     // 球对砖的伤害：护盾吸收 → 扣血 → 击碎/再生（碰撞回调与测试钩子共用）
   function damageBrick(brick) {
@@ -985,7 +1005,7 @@
     state.score = 0; state.level = 1;
     state.perks = defaultPerks();
     if (state.gameMode !== "daily") applyMeta(state.perks);
-    state.lives = STARTING_LIVES + state.perks.lifeBonus;
+    state.lives = (DIFF_DEFS[meta.difficulty] || DIFF_DEFS.normal).lives + state.perks.lifeBonus;
     state.energy = state.perks.energyBonus;
     startLevel();
   }
@@ -1062,6 +1082,7 @@
       saveMeta();
       updateDailyBestDisplay();
     }
+    if (state.gameMode === "classic" && meta.difficulty === "hell") unlock("hell");
     if (state.score > state.highScore) { state.highScore = state.score; saveHighScore(); }
     const stars = computeStars();
     if (els.completeStars) els.completeStars.textContent = "★★★☆☆☆".slice(3 - stars, 6 - stars);
@@ -2214,6 +2235,9 @@
   bindBtn("btn-start-endless", () => { startGame("endless"); });
   bindBtn("btn-start-boss", () => { startGame("bossrush"); });
   bindBtn("btn-start-daily", () => { startGame("daily"); });
+  document.querySelectorAll("#diff-row .diff-pill").forEach((b) => {
+    b.addEventListener("click", () => setDifficulty(b.dataset.diff));
+  });
   bindBtn("btn-continue", continueRun);
   bindBtn("btn-upgrades", openUpgrades);
   bindBtn("btn-upg-close", goMenu);
@@ -2250,6 +2274,7 @@
   try { ["neon_api_endpoint", "neon_api_key", "neon_api_model"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
   if (els.btnMute) els.btnMute.textContent = muted ? "🔇" : "🔊";
   unlocked = loadAchievements();
+  buildDiffRow();
   updateHighScoreDisplays();
   updateAchievementDisplay();
   refreshContinue();
@@ -2263,13 +2288,14 @@
         stuck: b.stuck, r: b.r,
       })),
       getPaddle: () => ({ x: paddle.x, y: paddle.y, w: paddle.w, targetX: paddle.targetX }),
-      getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo, affix: state.affix || "" }),
+      getState: () => ({ mode: state.mode, level: state.level, lives: state.lives, score: state.score, combo: state.combo, affix: state.affix || "", difficulty: meta.difficulty || "normal" }),
       getBricks: () => bricks.filter((b) => b.alive).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, type: b.type, hp: b.hp, shielded: !!b.shielded, splitLeft: b.splitLeft || 0 })),
       getBgm: () => ({ on: bgm.on, step: bgm.step, profile: bgm.profile ? Object.keys(bgm.profile).length : 0 }),
       getShots: () => bossShots.map((s) => ({ x: s.x, y: s.y })),
       testStartLevel: (n) => { state.gameMode = "classic"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); },
       testStartEndless: (n, affix) => { state.gameMode = "endless"; if (!state.perks) { state.perks = defaultPerks(); } state.level = n; startLevel(); if (affix) applyEliteAffix(affix); },
       testDamageBrick: (i) => { const alive = bricks.filter((b) => b.alive); if (alive[i]) damageBrick(alive[i]); return alive.length; },
+      setDifficulty: (d) => setDifficulty(d),
       launchBallAt: (angle) => {
         const b = balls.find((bb) => bb.stuck);
         if (!b) return false;

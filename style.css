@@ -429,8 +429,19 @@ kbd {
   * { animation: none !important; transition: none !important; }
 }
 
-/* 精英词缀 pill */
-.affix {
+/* 难度选择 */
+.diff-row { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
+.diff-pill {
+  padding: 6px 18px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04);
+  color: var(--muted); font-size: 14px; font-weight: 700;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.diff-pill:hover { border-color: var(--line-strong); color: var(--text); }
+.diff-pill.active { border-color: var(--cyan); color: var(--cyan); background: rgba(34, 211, 238, 0.1); }
+.diff-pill[data-diff="hell"].active { border-color: #f87171; color: #fca5a5; background: rgba(248, 113, 113, 0.1); }
+
+/* 精英词缀 pill */.affix {
   margin-top: 6px; padding: 3px 12px; border-radius: 999px;
   border: 1px solid #fbbf24; color: #fde68a; font-size: 12px; font-weight: 700;
   background: rgba(251, 191, 36, 0.12); box-shadow: 0 0 12px rgba(251, 191, 36, 0.25);
