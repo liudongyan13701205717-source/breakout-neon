@@ -779,7 +779,7 @@
     }
     maybeDropPowerup(brick.x + brick.w / 2, brick.y + brick.h / 2);
     if (brick.type === "boss") { unlock("boss"); removeBoss(); spawnFlash(brick.x + brick.w / 2, brick.y + brick.h / 2, 160, "#a78bfa"); vibrate([100, 50, 100]); }
-    if (brick.type === "explosive") { timeFreeze = 90; chainExplode(brick); shockwaveRing(brick.x + brick.w / 2, brick.y + brick.h / 2, brick.color); }
+    if (brick.type === "explosive") { timeFreeze = 90; chainExplode(brick); shockwaveRing(brick.x + brick.w / 2, brick.y + brick.h / 2, brick.color, brick.w >= 40 || brick.type === "boss"); }
     if (brick.type === "vortex") unlock("vortex");
     if (brick.type === "coin") { meta.credits += brick.credits || 3; saveMeta(); spawnFloat(brick.x + brick.w / 2, brick.y - 6, "💎+" + (brick.credits || 3)); if (els.upgCredits) els.upgCredits.textContent = "霓虹币 " + meta.credits; }
     if (brick.type === "time") { state.chronoBonus += brick.chrono || 8; spawnFloat(brick.x + brick.w / 2, brick.y - 6, "⏱+" + (brick.chrono || 8)); }
@@ -1030,12 +1030,20 @@
   function addShake(mag, dur) { shakeMag = Math.max(shakeMag, mag); shakeT = Math.max(shakeT, dur); }
   function hitStop(ms) { timeFreeze = Math.max(timeFreeze, ms); }
   function screenFlashFx(color, a) { screenFlashColor = color; screenFlashA = Math.max(screenFlashA, a); }
-  function shockwaveRing(x, y, color) {
-    spawnFlash(x, y, 90, color);
-    spawnFlash(x, y, 50, "#fff");
-    voice({ freq: 180, slideTo: 60, type: "sawtooth", dur: 0.3, vol: 0.07, lp: 1200 });
-    addShake(10, 320);
-    hitStop(80);
+  function shockwaveRing(x, y, color, big) {
+    spawnFlash(x, y, big ? 130 : 90, color);
+    spawnFlash(x, y, big ? 70 : 50, "#fff");
+    if (big) {
+      // 大爆炸：两层错相位圆环（不同速度扩散，错开半拍）
+      spawnFlash(x, y, 170, color);
+      spawnFlash(x, y, 40, "#fde68a");
+      screenFlashFx("#ffffff", 0.35);
+    } else {
+      screenFlashFx(color, 0.22);
+    }
+    voice({ freq: big ? 150 : 180, slideTo: 55, type: "sawtooth", dur: big ? 0.4 : 0.3, vol: big ? 0.09 : 0.07, lp: 1200 });
+    addShake(big ? 16 : 10, big ? 420 : 320);
+    hitStop(big ? 110 : 80);
   }
 
   // ---------- 关卡流程 ----------
@@ -1530,6 +1538,20 @@
     }
     ctx.restore();
   }
+  // 连击 ≥8 四边霓虹泛光：强度 min(1,(combo-8)/12)，颜色段位 青→紫→金
+  function drawComboGlow() {
+    if (state.combo < 8 || state.mode !== "playing") return;
+    const t = Math.min(1, (state.combo - 8) / 12);
+    const color = state.combo >= 20 ? "#fde68a" : state.combo >= 14 ? "#c084fc" : "#22d3ee";
+    ctx.save();
+    ctx.globalAlpha = 0.25 + 0.45 * t;
+    const g = ctx.createRadialGradient(LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.42, LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.85);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(1, color);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.restore();
+  }
   // CRT 扫描线 + 四角暗角（设置可关）
   function drawCrt() {
     if (meta.settings && meta.settings.crt === false) return;
@@ -1852,6 +1874,7 @@
       ctx.save(); ctx.globalAlpha = screenFlashA; ctx.fillStyle = screenFlashColor;
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H); ctx.restore();
     }
+    drawComboGlow();
     drawCrt();
     syncHud();
   }
@@ -2398,6 +2421,9 @@
       testDamageBrick: (i) => { const alive = bricks.filter((b) => b.alive); if (alive[i]) damageBrick(alive[i]); return alive.length; },
       setDifficulty: (d) => setDifficulty(d),
       getStars: () => stars.map((s) => ({ x: Math.round(s.x), y: Math.round(s.y), layer: s.layer })),
+      testSetCombo: (n) => { state.combo = n; state.comboExpire = now + 999999; },
+      getFlashCount: () => flashes.length,
+      testShockwave: (big) => shockwaveRing(450, 300, "#f43f5e", !!big),
       launchBallAt: (angle) => {
         const b = balls.find((bb) => bb.stuck);
         if (!b) return false;
