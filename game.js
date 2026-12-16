@@ -298,7 +298,13 @@
   ];
   let codex = loadCodex();
   function loadCodex() {
-    try { return JSON.parse(localStorage.getItem(CODEX_KEY)) || { bricks: {}, powerups: {} }; } catch (e) { return { bricks: {}, powerups: {} }; }
+    try {
+      const c = JSON.parse(localStorage.getItem(CODEX_KEY));
+      if (c && typeof c === "object" && !Array.isArray(c)) {
+        return { bricks: (c.bricks && typeof c.bricks === "object") ? c.bricks : {}, powerups: (c.powerups && typeof c.powerups === "object") ? c.powerups : {} };
+      }
+      return { bricks: {}, powerups: {} };
+    } catch (e) { return { bricks: {}, powerups: {} }; }
   }
   function saveCodex() { try { localStorage.setItem(CODEX_KEY, JSON.stringify(codex)); } catch (e) {} }
   function codexBrick(type) {
@@ -406,6 +412,9 @@
   function saveStats() { try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {} }
   // 单局结束累计：总局数/总得分/总击碎/时长/PERFECT；perfect3 跨局成就在此判定
   function recordGameResult() {
+    // 一局只记一次（保存退出→继续→再结束不重复累计）
+    if (state.statsRecorded) return;
+    state.statsRecorded = true;
     stats.games += 1;
     stats.score += state.score || 0;
     stats.bricks += (state.runStats && state.runStats.bricks) || 0;
@@ -759,7 +768,8 @@
     state.bossNextShot = now + 2600;
     if (els.bossBar) els.bossBar.classList.remove("hidden");
     updateBossBar();
-    if (Math.random() < 0.3) applyEliteAffix(); else clearEliteAffix();
+    // BOSS 层 30% 概率换一个词缀（覆盖波次词缀）；不再清除——否则第 15 波出现"隐形词缀"
+    if (Math.random() < 0.3) applyEliteAffix();
   }
   function updateBossBar() {
     if (!boss || !els.bossFill) return;
@@ -829,7 +839,7 @@
     state.affix = def.id;
     state.driftAmp = def.id === "drift" ? 0.5 : 0;
     for (const b of bricks) {
-      if (!b.alive || !b.breakable) continue;
+      if (!b.alive || !b.breakable || b.type === "boss") continue; // BOSS 不吃护盾/分裂标记（bossDamageAt 绕过 damageBrick）
       b.shielded = def.id === "shield";
       b.splitLeft = def.id === "split" ? 1 : 0;
     }
@@ -903,9 +913,9 @@
       voice({ freq: 880, slideTo: 1320, type: "sine", dur: 0.15, vol: 0.06 });
     }
     if (brick.type === "turret") { if (state.runStats) { state.runStats.turrets++; if (state.runStats.turrets >= 5) unlock("turret"); } }
+    if (state.runStats) state.runStats.bricks++; // 连锁击碎也计入生涯统计
     if (!fromChain) {
       state.combo++;
-      if (state.runStats) state.runStats.bricks++;
       state.comboExpire = now + 1600 * state.perks.comboMul * (1 + 0.15 * state.perks.comboBonus);
       if (state.combo === 5) showToast("🔥 5 连击！", "combo");
       else if (state.combo === 10) showToast("🔥 10 连击！势不可挡", "combo");
@@ -1051,6 +1061,7 @@
     if (state.energy < 100) return;
     state.energy = 0;
     energyReadyNotified = false;
+    bossShots.length = 0; // 超载脉冲清除全部在场弹幕
     // 局部“超载脉冲”：以球（或挡板）为中心的小范围清除/削血，不秒杀全场，能量门控即长冷却
     hitStop(120);
     screenFlashFx("#a855f7", 0.32);
@@ -1140,13 +1151,20 @@
   canvas.addEventListener("touchmove", (e) => { if (e.touches[0]) { onMove(e.touches[0].clientX); e.preventDefault(); } }, { passive: false });
   // 触屏：单指点按发射、按住 ≥400ms 发激光（一次接触只发一发）、双指暂停。
   // preventDefault 抑制合成 click，避免 tap 二次发射。
-  let touchHeldSince = 0, touchFired = false;
+  let touchHeldSince = 0, touchFired = false, touchLaunchedAt = 0;
   canvas.addEventListener("touchstart", (e) => {
     if (state.mode !== "playing") return;
     e.preventDefault();
-    if (e.touches.length >= 2) { togglePause(); touchHeldSince = 0; return; }
+    if (e.touches.length >= 2) {
+      // 双指暂停；若球是本次手势刚发射的（<300ms），收回为待发射状态，避免"误发射+暂停"连击
+      if (touchLaunchedAt && now - touchLaunchedAt < 300) {
+        for (const b of balls) { if (!b.stuck) { b.stuck = true; Body.setVelocity(b.body, { x: 0, y: 0 }); } }
+      }
+      togglePause(); touchHeldSince = 0; return;
+    }
     touchHeldSince = now; touchFired = false;
     launchBall();
+    touchLaunchedAt = now;
   }, { passive: false });
   canvas.addEventListener("touchend", () => { touchHeldSince = 0; }, { passive: true });
   canvas.addEventListener("touchcancel", () => { touchHeldSince = 0; }, { passive: true });
@@ -1206,6 +1224,7 @@
     state.lives = (DIFF_DEFS[meta.difficulty] || DIFF_DEFS.normal).lives + state.perks.lifeBonus;
     state.energy = state.perks.energyBonus;
     state.gameStartTime = performance.now();
+    state.statsRecorded = false;
     startLevel();
   }
   function startLevel() {
@@ -1252,12 +1271,13 @@
     state.levelTransitioning = true;
     sfxClear();
     const t = Math.max(0, (performance.now() - state.levelStart) / 1000 - state.chronoBonus);
-    const bonus = Math.max(0, Math.round((Math.max(8, 60 - t)) * 10 * state.perks.timeMul * (state.modTime || 1)));
+    const bonus = Math.max(0, Math.round((Math.max(8, 60 - t)) * 10 * state.perks.timeMul * (state.modTime || 1) * diffScoreMul()));
     if (bonus > 0) { state.score += bonus; spawnFloat(LOGICAL_W / 2, LOGICAL_H / 2, "时间奖励 +" + bonus); }
     if (state.perfect) {
-      state.score += PERFECT_BONUS;
-      spawnFloat(LOGICAL_W / 2, LOGICAL_H / 2 - 30, "PERFECT 无伤！+" + PERFECT_BONUS);
-      showToast("PERFECT 无伤清场 +" + PERFECT_BONUS, "perfect");
+      const pBonus = Math.round(PERFECT_BONUS * diffScoreMul());
+      state.score += pBonus;
+      spawnFloat(LOGICAL_W / 2, LOGICAL_H / 2 - 30, "PERFECT 无伤！+" + pBonus);
+      showToast("PERFECT 无伤清场 +" + pBonus, "perfect");
       screenFlashFx("#a3e635", 0.3);
       if (state.runStats) { state.runStats.perfects++; if (state.runStats.perfects >= 3) unlock("perfect3"); }
     }
@@ -1270,6 +1290,8 @@
     if (state.level >= TOTAL_LEVELS) { winGame(); return; }
     showPerk();
   }
+  // 难度得分系数（时间奖励 / PERFECT 等非 addScore 路径也要乘，保证地狱难全线 ×2）
+  function diffScoreMul() { return (DIFF_DEFS[meta.difficulty] || DIFF_DEFS.normal).score; }
   function updateDailyBestDisplay() {
     const today = new Date().toISOString().slice(0, 10);
     const best = dailyBest[today]?.score || 0;
@@ -1435,6 +1457,7 @@
       const snap = {
         v: 1, mode: state.gameMode, score: state.score, level: state.level,
         lives: state.lives, perks: state.perks, energy: state.energy, customGrid: state.customGrid,
+        sr: state.statsRecorded ? 1 : 0,
       };
       localStorage.setItem(RUN_KEY, JSON.stringify(snap));
     } catch (e) {}
@@ -1450,6 +1473,7 @@
     state.gameMode = snap.mode; state.score = snap.score; state.level = snap.level;
     state.lives = snap.lives; state.perks = snap.perks || defaultPerks(); state.energy = snap.energy || 0;
     state.customGrid = snap.customGrid || null;
+    state.statsRecorded = !!snap.sr;
     startLevel();
   }
 
@@ -2134,14 +2158,18 @@
       }
     }
 
-    // 开局护壁：球下落穿越护壁线 → 反弹 + 耐久-1
+    // 开局护壁：球下落穿越护壁线 → 反弹 + 耐久-1（扫掠判定：上一帧在线上方、本帧在线下，任何速度都不隧穿）
     if (state.shieldBar && state.shieldBar.hp > 0) {
       const sy = paddle.y - 12;
       for (const b of balls) {
         if (b.stuck) continue;
         const p = b.body.position, v = b.body.velocity;
-        if (v.y > 0 && p.y + b.r >= sy && p.y + b.r <= sy + 9 && p.x >= paddle.x - 6 && p.x <= paddle.x + paddle.w + 6) {
+        const py = b.prevY === undefined ? p.y : b.prevY;
+        const crossed = v.y > 0 && py + b.r <= sy && p.y + b.r >= sy;
+        const inside = v.y > 0 && p.y + b.r >= sy && p.y + b.r <= sy + 9;
+        if ((crossed || inside) && p.x >= paddle.x - 6 && p.x <= paddle.x + paddle.w + 6) {
           Body.setVelocity(b.body, { x: v.x, y: -Math.abs(v.y) });
+          Body.setPosition(b.body, { x: p.x, y: sy - b.r - 1 });
           state.shieldBar.hp--;
           spawnFlash(b.body.position.x, sy, 24, "#5eead4");
           voice({ freq: 620, slideTo: 880, type: "triangle", dur: 0.08, vol: 0.05 });
@@ -2150,6 +2178,18 @@
       }
     }
 
+    // 激光清除炮台/BOSS 弹幕
+    for (let i = lasers.length - 1; i >= 0; i--) {
+      const L = lasers[i];
+      for (let j = bossShots.length - 1; j >= 0; j--) {
+        const s = bossShots[j];
+        if (Math.abs(s.x - L.x) < (L.w || 16) / 2 + (s.r || 5) && s.y > L.y) {
+          bossShots.splice(j, 1);
+          spawnFlash(s.x, s.y, 18, "#bff7ff");
+          addScore(1);
+        }
+      }
+    }
     // 炮台砖：周期性向挡板发射弹幕
     for (const b of bricks) {
       if (!b.alive || b.type !== "turret") continue;
@@ -2186,8 +2226,10 @@
         // A2：stuck 球不继承残余速度（否则 Matter 会把历史速度累加进下一次发射）
         Body.setVelocity(b.body, { x: 0, y: 0 });
         Body.setPosition(b.body, { x: paddle.x + paddle.w / 2, y: paddle.y - 10 });
+        b.prevY = b.body.position.y;
         continue;
       }
+      b.prevY = b.body.position.y; // 护壁扫掠反射用（上一帧位置）
       clampBallVelocity(b.body);
       const p = b.body.position;
       // A1 兜底：只钳水平与顶部防穿墙。底部绝不钳制——
@@ -2600,7 +2642,7 @@
   bindBtn("btn-return", requestExit);
   bindBtn("btn-mute", toggleMute);
   bindBtn("btn-exit-save", () => {
-    if (exitContext === "editor") saveMapLocal(); else saveRun();
+    if (exitContext === "editor") saveMapLocal(); else { recordGameResult(); saveRun(); } // 先记录（置 sr 标志）再落存档，续玩不重复计数
     doExit();
   });
   bindBtn("btn-exit-discard", () => { if (exitContext !== "editor") clearRun(); doExit(); });
@@ -2669,7 +2711,10 @@
       testSetCombo: (n) => { state.combo = n; state.comboExpire = now + 999999; },
       getFlashCount: () => flashes.length,
       testShockwave: (big) => shockwaveRing(450, 300, "#f43f5e", !!big),
+      getFloats: () => floats.map((f) => f.text),
       getCredits: () => meta.credits,
+      testLaserAt: (x) => { lasers.push({ x, y: paddle.y - 8, vy: -16, w: 16 }); return lasers.length; },
+      testSpawnShot: (x, y) => { bossShots.push({ x, y, vx: 0, vy: 1, r: 5 }); return bossShots.length; },
       getRunStats: () => state.runStats || { portals: -1 },
       getStats: () => stats,
       testDropBall: () => { const b = balls.find((bb) => !bb.stuck) || balls[0]; if (b) { Body.setPosition(b.body, { x: LOGICAL_W / 2, y: LOGICAL_H + 60 }); return "ok"; } return "no-ball"; },
