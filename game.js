@@ -1261,7 +1261,11 @@
       screenFlashFx("#a3e635", 0.3);
       if (state.runStats) { state.runStats.perfects++; if (state.runStats.perfects >= 3) unlock("perfect3"); }
     }
-    if (state.gameMode === "endless" || state.gameMode === "bossrush") { state.level++; startLevel(); return; }
+    if (state.gameMode === "endless" || state.gameMode === "bossrush") {
+      showToast("✅ 第 " + state.level + " 关完成！", "perfect");
+      spawnFloat(LOGICAL_W / 2, LOGICAL_H / 2 + 40, "LEVEL UP → 第 " + (state.level + 1) + " 关");
+      state.level++; startLevel(); return;
+    }
     if (state.gameMode === "daily" || state.gameMode === "weekly") { winGame(); return; }
     if (state.level >= TOTAL_LEVELS) { winGame(); return; }
     showPerk();
@@ -1280,6 +1284,7 @@
     stopAudio();
     earnCredits();
     recordGameResult();
+    clearDangerZone();
     if (state.gameMode === "daily") {
       const today = new Date().toISOString().slice(0, 10);
       const prev = (dailyBest[today] && dailyBest[today].score) || 0;
@@ -1323,11 +1328,17 @@
     if (state.lives <= 0) { gameOver(); return; }
     resetBall();
   }
+    // 清除危险区警示（球死亡/离开对局时残留的红色 vignette）
+  function clearDangerZone() {
+    const dz = document.getElementById("danger-zone");
+    if (dz) dz.classList.remove("active");
+  }
   function gameOver() {
     state.mode = "over";
     stopAudio();
     removeBoss();
     recordGameResult();
+    clearDangerZone();
     if (state.gameMode === "daily") {
       const today = new Date().toISOString().slice(0, 10);
       const prev = (dailyBest[today] && dailyBest[today].score) || 0;
@@ -1376,6 +1387,7 @@
   }
   function goMenu() {
     stopAudio(); // 离开任何模式：彻底静音并挂起音频上下文
+    clearDangerZone();
     state.mode = "start";
     hideAllScreens();
     if (els.editorBar) els.editorBar.classList.add("hidden");
@@ -2660,6 +2672,7 @@
       getCredits: () => meta.credits,
       getRunStats: () => state.runStats || { portals: -1 },
       getStats: () => stats,
+      testDropBall: () => { const b = balls.find((bb) => !bb.stuck) || balls[0]; if (b) { Body.setPosition(b.body, { x: LOGICAL_W / 2, y: LOGICAL_H + 60 }); return "ok"; } return "no-ball"; },
       testSetPerk: (k, v) => { state.perks[k] = v; },
       launchBallAt: (angle) => {
         const b = balls.find((bb) => bb.stuck);
