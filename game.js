@@ -2354,14 +2354,12 @@
   }
 
   // ---------- 自适应缩放 ----------
+  // canvas 在 CSS 中已 100%/100% 铺满 #stage，由 #stage 自身（max-width:100% +
+  // aspect-ratio）按窗口响应式缩放。这里**不要写内联 style.width/height**——
+  // 内联样式会覆盖 CSS，把画布撑出 #stage，又被 overflow:hidden 裁成只剩左上角。
+  // 只需按 devicePixelRatio 设置 canvas 像素分辨率（backing store）+ transform。
   function resize() {
     const dpr = window.devicePixelRatio || 1;
-    const margin = 24;
-    const availW = window.innerWidth - margin;
-    const availH = window.innerHeight - margin;
-    const scale = Math.min(availW / LOGICAL_W, availH / LOGICAL_H);
-    canvas.style.width = LOGICAL_W * scale + "px";
-    canvas.style.height = LOGICAL_H * scale + "px";
     canvas.width = Math.round(LOGICAL_W * dpr);
     canvas.height = Math.round(LOGICAL_H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
