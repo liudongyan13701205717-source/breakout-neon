@@ -19,11 +19,11 @@ Neon cyberpunk offline Breakout. Single-file, fully offline, no network requests
 
 #### 下载游玩（推荐，进度稳定保存）
 
-1. 点击仓库页面右上角的 **Code** → **Download ZIP**
+**正式版 v1.0.0**：<https://github.com/liudongyan13701205717-source/breakout-neon/releases/tag/v1.0.0>
+
+1. 在 Release 页下载 **Source code (zip)**
 2. 解压后双击 `index.html` 用浏览器打开即可
 3. 所有进度（最高分、成就、霓虹币、存档、自定义地图、每日/每周最佳、图鉴、统计）保存在本机浏览器中
-
-或者直接下载 ZIP：<https://github.com/liudongyan13701205717-source/breakout-neon/archive/refs/heads/main.zip>
 
 ### 游戏模式
 
